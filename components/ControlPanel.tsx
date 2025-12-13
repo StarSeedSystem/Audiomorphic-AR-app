@@ -1,0 +1,204 @@
+import React from 'react';
+import { VisualizerParams } from '../types';
+import { Activity, Zap, Maximize, RotateCw, Palette, Target, Music, BrainCircuit, Wind, Droplets } from 'lucide-react';
+
+interface ControlPanelProps {
+  params: VisualizerParams;
+  setParams: React.Dispatch<React.SetStateAction<VisualizerParams>>;
+  audioActive: boolean;
+  toggleAudio: () => void;
+}
+
+const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioActive, toggleAudio }) => {
+  
+  const handleChange = (key: keyof VisualizerParams, value: number | boolean) => {
+    // Allow any number, check for NaN to prevent crashes if field is empty temporarily
+    if (typeof value === 'number' && isNaN(value)) return;
+    setParams(prev => ({ ...prev, [key]: value }));
+  };
+
+  const centerSpiral = () => {
+    setParams(prev => ({ ...prev, z0_r: 0, z0_i: 0 }));
+  };
+
+  const renderControl = (
+    label: string, 
+    key: keyof VisualizerParams, 
+    min: number, 
+    max: number, 
+    step: number,
+    icon?: React.ReactNode,
+    disabled: boolean = false
+  ) => (
+    <div className={`mb-5 transition-opacity duration-500 ${disabled ? 'opacity-40 pointer-events-none' : 'opacity-100'}`}>
+      <div className="flex justify-between items-end mb-2">
+        <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2">
+          {icon && <span className="text-cyan-400">{icon}</span>}
+          {label}
+        </label>
+        <input
+          type="number"
+          step="any"
+          value={typeof params[key] === 'number' ? Number(params[key]).toFixed(3) : params[key] as number}
+          onChange={(e) => handleChange(key, parseFloat(e.target.value))}
+          disabled={disabled}
+          className="font-mono text-xs text-cyan-300 bg-transparent border-b border-gray-700 focus:border-cyan-500 outline-none text-right w-20 hover:border-gray-500 transition-colors"
+        />
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={params[key] as number}
+        onChange={(e) => handleChange(key, parseFloat(e.target.value))}
+        disabled={disabled}
+        className="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-cyan-500 hover:accent-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/30"
+      />
+    </div>
+  );
+
+  return (
+    <div className="w-80 bg-gray-900/80 backdrop-blur-xl border-r border-gray-800 h-full flex flex-col shadow-2xl z-10 relative">
+      <div className="p-6 border-b border-gray-800">
+        <h1 className="text-xl font-bold bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent flex items-center gap-2">
+          <Activity className="w-6 h-6 text-cyan-400" />
+          AudioMorphic
+        </h1>
+        <p className="text-xs text-gray-500 mt-1">Recurrencia Compleja Sonora</p>
+      </div>
+
+      <div className="p-6 overflow-y-auto flex-1 custom-scrollbar">
+        <div className="mb-8">
+          <button
+            onClick={toggleAudio}
+            className={`w-full py-3 px-4 rounded-lg font-bold transition-all duration-300 flex items-center justify-center gap-2 ${
+              audioActive 
+                ? 'bg-red-500/10 text-red-400 border border-red-500/50 hover:bg-red-500/20' 
+                : 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/50 hover:bg-cyan-500/20 shadow-[0_0_15px_rgba(6,182,212,0.3)]'
+            }`}
+          >
+            {audioActive ? (
+              <>Detener Micrófono</>
+            ) : (
+              <>Iniciar Micrófono</>
+            )}
+          </button>
+        </div>
+
+        <div className="space-y-6">
+          
+          {/* Auto Pilot Section */}
+          <div className={`p-4 rounded-lg border transition-all duration-500 ${params.autoPilot ? 'bg-indigo-900/30 border-indigo-500/50 shadow-[0_0_10px_rgba(99,102,241,0.2)]' : 'bg-gray-800/40 border-gray-700/50'}`}>
+             <div className="flex justify-between items-center mb-2">
+               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <BrainCircuit className={`w-4 h-4 ${params.autoPilot ? 'text-indigo-400 animate-pulse' : 'text-gray-500'}`} /> 
+                Piloto Automático
+              </h3>
+              <div 
+                 onClick={() => handleChange('autoPilot', !params.autoPilot)}
+                 className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors duration-300 ${params.autoPilot ? 'bg-indigo-500 border border-indigo-400' : 'bg-gray-700 border border-gray-600'}`}
+               >
+                 <div className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-all duration-300 ${params.autoPilot ? 'left-5' : 'left-1'}`}></div>
+               </div>
+             </div>
+             
+             {params.autoPilot && (
+                <div className="mt-4 pt-4 border-t border-indigo-500/30 animate-in fade-in slide-in-from-top-2 duration-500">
+                    {renderControl("Viscosidad", "autoViscosity", 0.01, 0.999, 0.001, <Droplets className="w-3 h-3"/>)}
+                    {renderControl("Velocidad Deriva", "autoSpeed", 0.01, 0.5, 0.01, <Wind className="w-3 h-3"/>)}
+                </div>
+             )}
+
+             <p className="text-[10px] text-gray-400 leading-tight mt-2">
+               {params.autoPilot ? 'Audio guiando la geometría fractal con transiciones fluidas.' : 'Ajuste manual de parámetros.'}
+             </p>
+          </div>
+
+          <div className="bg-gray-800/40 p-4 rounded-lg border border-gray-700/50 hover:bg-gray-800/60 transition-colors">
+            <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
+              <Zap className="w-4 h-4 text-yellow-400" /> Reactividad
+            </h3>
+            {renderControl("Sensibilidad", "sensitivity", 0.1, 5.0, 0.1)}
+            {renderControl("Espectro Freq", "freqRange", 0.1, 1.0, 0.05)}
+            {renderControl("Persistencia", "trail", 0.01, 0.8, 0.01)}
+          </div>
+
+          <div className="bg-gray-800/40 p-4 rounded-lg border border-gray-700/50 hover:bg-gray-800/60 transition-colors">
+            <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
+              <Palette className="w-4 h-4 text-pink-400" /> Cromatismo
+            </h3>
+            
+            {/* Harmonic Mode Toggle */}
+            <div className="mb-5 flex justify-between items-center">
+               <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 cursor-pointer group">
+                  <Music className={`w-4 h-4 ${params.harmonicColor ? 'text-pink-400' : 'text-gray-600'} transition-colors`} />
+                  <span className="group-hover:text-gray-300 transition-colors">Color Armónico</span>
+               </label>
+               <div 
+                 onClick={() => handleChange('harmonicColor', !params.harmonicColor)}
+                 className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors duration-300 ${params.harmonicColor ? 'bg-pink-500/50 border border-pink-400' : 'bg-gray-700 border border-gray-600'}`}
+               >
+                 <div className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-all duration-300 ${params.harmonicColor ? 'left-5' : 'left-1'}`}></div>
+               </div>
+            </div>
+
+            {params.harmonicColor ? (
+              <div className="pl-4 border-l-2 border-pink-500/20 mb-4 bg-pink-500/5 rounded-r-lg pt-2 pr-2">
+                {renderControl("Sensibilidad Color", "harmonicSensitivity", 0.1, 5.0, 0.1)}
+                {renderControl("Profundidad Color", "harmonicDepth", 0, 360, 10)}
+              </div>
+            ) : (
+              <>
+                {renderControl("Tono Base", "baseHue", 0, 360, 1)}
+                {renderControl("Velocidad Ciclo", "hueSpeed", 0, 5, 0.1)}
+              </>
+            )}
+            
+            {renderControl("Rango Gradiente", "hueRange", 0, 360, 1)}
+            {renderControl("Saturación", "saturation", 0, 100, 1)}
+            {renderControl("Brillo Base", "brightness", 0, 100, 1)}
+          </div>
+
+          <div className="bg-gray-800/40 p-4 rounded-lg border border-gray-700/50 hover:bg-gray-800/60 transition-colors">
+            <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
+              <Maximize className="w-4 h-4 text-purple-400" /> Geometría Base
+            </h3>
+            {/* Auto Pilot takes over geometry */}
+            {renderControl("Factor K (Expansión)", "k", 0.8, 1.2, 0.001, undefined, params.autoPilot)}
+            {renderControl("Iteraciones", "iter", 100, 2000, 10, undefined, params.autoPilot)}
+            {renderControl("Zoom Relativo", "zoom", 0.1, 3.0, 0.05, undefined, params.autoPilot)}
+          </div>
+
+          <div className="bg-gray-800/40 p-4 rounded-lg border border-gray-700/50 hover:bg-gray-800/60 transition-colors">
+            <div className="flex justify-between items-center mb-4">
+               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <RotateCw className="w-4 h-4 text-green-400" /> Transformación
+              </h3>
+              <button 
+                onClick={centerSpiral}
+                disabled={params.autoPilot}
+                className={`text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded border border-gray-600 flex items-center gap-1 transition-all ${params.autoPilot ? 'opacity-50 cursor-not-allowed' : ''}`}
+                title="Restablecer coordenadas X/Y a 0"
+              >
+                <Target size={12} /> CENTRAR
+              </button>
+            </div>
+            
+            {renderControl("Ángulo ψ", "psi", -6.28, 6.28, 0.01, undefined, params.autoPilot)}
+            {renderControl("Desplazamiento X", "z0_r", -2, 2, 0.01, undefined, params.autoPilot)}
+            {renderControl("Desplazamiento Y", "z0_i", -2, 2, 0.01, undefined, params.autoPilot)}
+          </div>
+        </div>
+      </div>
+      
+      <div className="p-4 border-t border-gray-800 text-center">
+        <p className="font-serif italic text-gray-500 text-xs">
+          Z<sub>n+1</sub> = Z<sub>n</sub> · (k · e<sup>iψ</sup>) + Z<sub>0</sub>
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default ControlPanel;
