@@ -48,11 +48,186 @@ const StereoCamera = ({ active }: { active: boolean }) => {
   return null;
 };
 
+function addCircle3D(positions: Float32Array, colors: Float32Array, offset: number, cx: number, cy: number, cz: number, radius: number, rx: number, ry: number, rz: number, r: number, g: number, b: number, opacity: number) {
+    const segments = 32;
+    const cosX = Math.cos(rx), sinX = Math.sin(rx);
+    const cosY = Math.cos(ry), sinY = Math.sin(ry);
+    const cosZ = Math.cos(rz), sinZ = Math.sin(rz);
+
+    for (let i = 0; i < segments; i++) {
+        const a1 = (i / segments) * Math.PI * 2;
+        const a2 = ((i + 1) / segments) * Math.PI * 2;
+        
+        // Point 1
+        let px1 = Math.cos(a1) * radius, py1 = Math.sin(a1) * radius, pz1 = 0;
+        let x1 = px1 * cosZ - py1 * sinZ, y1 = px1 * sinZ + py1 * cosZ, z1 = pz1;
+        let y1x = y1 * cosX - z1 * sinX, z1x = y1 * sinX + z1 * cosX;
+        let x1y = x1 * cosY + z1x * sinY, z1y = -x1 * sinY + z1x * cosY;
+        
+        positions[offset * 3] = cx + x1y; positions[offset * 3 + 1] = cy + y1x; positions[offset * 3 + 2] = cz + z1y;
+        colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+        offset++;
+        
+        // Point 2
+        let px2 = Math.cos(a2) * radius, py2 = Math.sin(a2) * radius, pz2 = 0;
+        let x2 = px2 * cosZ - py2 * sinZ, y2 = px2 * sinZ + py2 * cosZ, z2 = pz2;
+        let y2x = y2 * cosX - z2 * sinX, z2x = y2 * sinX + z2 * cosX;
+        let x2y = x2 * cosY + z2x * sinY, z2y = -x2 * sinY + z2x * cosY;
+        
+        positions[offset * 3] = cx + x2y; positions[offset * 3 + 1] = cy + y2x; positions[offset * 3 + 2] = cz + z2y;
+        colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+        offset++;
+    }
+    return offset;
+}
+
+function addFlowerOfLife3D(positions: Float32Array, colors: Float32Array, offset: number, cx: number, cy: number, cz: number, radius: number, rx: number, ry: number, rz: number, r: number, g: number, b: number, opacity: number) {
+    offset = addCircle3D(positions, colors, offset, cx, cy, cz, radius, rx, ry, rz, r, g, b, opacity);
+    
+    const cosX = Math.cos(rx), sinX = Math.sin(rx);
+    const cosY = Math.cos(ry), sinY = Math.sin(ry);
+    const cosZ = Math.cos(rz), sinZ = Math.sin(rz);
+    
+    for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2;
+        const lx = Math.cos(angle) * radius;
+        const ly = Math.sin(angle) * radius;
+        
+        let x1 = lx * cosZ - ly * sinZ, y1 = lx * sinZ + ly * cosZ, z1 = 0;
+        let y1x = y1 * cosX - z1 * sinX, z1x = y1 * sinX + z1 * cosX;
+        let x1y = x1 * cosY + z1x * sinY, z1y = -x1 * sinY + z1x * cosY;
+        
+        offset = addCircle3D(positions, colors, offset, cx + x1y, cy + y1x, cz + z1y, radius, rx, ry, rz, r, g, b, opacity);
+    }
+    return offset;
+}
+
+function addTorus3D(positions: Float32Array, colors: Float32Array, offset: number, cx: number, cy: number, cz: number, radius: number, rx: number, ry: number, rz: number, r: number, g: number, b: number, opacity: number, time: number) {
+    const rings = 16;
+    const segments = 32;
+    const cosX = Math.cos(rx), sinX = Math.sin(rx);
+    const cosY = Math.cos(ry), sinY = Math.sin(ry);
+    const cosZ = Math.cos(rz), sinZ = Math.sin(rz);
+
+    for (let i = 0; i < rings; i++) {
+        const angle = (i / rings) * Math.PI * 2 + time * 0.5;
+        const ox = Math.cos(angle) * radius * 0.6;
+        const oy = Math.sin(angle) * radius * 0.6;
+        
+        for (let j = 0; j < segments; j++) {
+            const a1 = (j / segments) * Math.PI * 2;
+            const a2 = ((j + 1) / segments) * Math.PI * 2;
+            
+            let px1 = ox + Math.cos(a1) * radius * 0.4 * Math.cos(angle);
+            let py1 = oy + Math.cos(a1) * radius * 0.4 * Math.sin(angle);
+            let pz1 = Math.sin(a1) * radius * 0.4;
+            
+            let px2 = ox + Math.cos(a2) * radius * 0.4 * Math.cos(angle);
+            let py2 = oy + Math.cos(a2) * radius * 0.4 * Math.sin(angle);
+            let pz2 = Math.sin(a2) * radius * 0.4;
+            
+            let x1 = px1 * cosZ - py1 * sinZ, y1 = px1 * sinZ + py1 * cosZ, z1 = pz1;
+            let y1x = y1 * cosX - z1 * sinX, z1x = y1 * sinX + z1 * cosX;
+            let x1y = x1 * cosY + z1x * sinY, z1y = -x1 * sinY + z1x * cosY;
+            
+            let x2 = px2 * cosZ - py2 * sinZ, y2 = px2 * sinZ + py2 * cosZ, z2 = pz2;
+            let y2x = y2 * cosX - z2 * sinX, z2x = y2 * sinX + z2 * cosX;
+            let x2y = x2 * cosY + z2x * sinY, z2y = -x2 * sinY + z2x * cosY;
+            
+            positions[offset * 3] = cx + x1y; positions[offset * 3 + 1] = cy + y1x; positions[offset * 3 + 2] = cz + z1y;
+            colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+            offset++;
+            
+            positions[offset * 3] = cx + x2y; positions[offset * 3 + 1] = cy + y2x; positions[offset * 3 + 2] = cz + z2y;
+            colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+            offset++;
+        }
+    }
+    return offset;
+}
+
+function addGoldenSpiral3D(positions: Float32Array, colors: Float32Array, offset: number, cx: number, cy: number, cz: number, radius: number, rx: number, ry: number, rz: number, r: number, g: number, b: number, opacity: number) {
+    const segments = 100;
+    const phi = 1.6180339;
+    const cosX = Math.cos(rx), sinX = Math.sin(rx);
+    const cosY = Math.cos(ry), sinY = Math.sin(ry);
+    const cosZ = Math.cos(rz), sinZ = Math.sin(rz);
+
+    for (let i = 0; i < segments - 1; i++) {
+        const t1 = i / segments * Math.PI * 6;
+        const t2 = (i + 1) / segments * Math.PI * 6;
+        
+        const r1 = radius * Math.pow(phi, t1 / Math.PI) * 0.1;
+        const r2 = radius * Math.pow(phi, t2 / Math.PI) * 0.1;
+        
+        let px1 = Math.cos(t1) * r1, py1 = Math.sin(t1) * r1, pz1 = (t1 / (Math.PI * 6)) * radius;
+        let px2 = Math.cos(t2) * r2, py2 = Math.sin(t2) * r2, pz2 = (t2 / (Math.PI * 6)) * radius;
+        
+        let x1 = px1 * cosZ - py1 * sinZ, y1 = px1 * sinZ + py1 * cosZ, z1 = pz1;
+        let y1x = y1 * cosX - z1 * sinX, z1x = y1 * sinX + z1 * cosX;
+        let x1y = x1 * cosY + z1x * sinY, z1y = -x1 * sinY + z1x * cosY;
+        
+        let x2 = px2 * cosZ - py2 * sinZ, y2 = px2 * sinZ + py2 * cosZ, z2 = pz2;
+        let y2x = y2 * cosX - z2 * sinX, z2x = y2 * sinX + z2 * cosX;
+        let x2y = x2 * cosY + z2x * sinY, z2y = -x2 * sinY + z2x * cosY;
+        
+        positions[offset * 3] = cx + x1y; positions[offset * 3 + 1] = cy + y1x; positions[offset * 3 + 2] = cz + z1y;
+        colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+        offset++;
+        
+        positions[offset * 3] = cx + x2y; positions[offset * 3 + 1] = cy + y2x; positions[offset * 3 + 2] = cz + z2y;
+        colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+        offset++;
+    }
+    return offset;
+}
+
+function addQuantumWave3D(positions: Float32Array, colors: Float32Array, offset: number, cx: number, cy: number, cz: number, radius: number, rx: number, ry: number, rz: number, time: number, r: number, g: number, b: number, opacity: number) {
+    const segments = 120;
+    const cosX = Math.cos(rx), sinX = Math.sin(rx);
+    const cosY = Math.cos(ry), sinY = Math.sin(ry);
+    const cosZ = Math.cos(rz), sinZ = Math.sin(rz);
+
+    for (let i = 0; i < segments - 1; i++) {
+        const t1 = (i / segments) * Math.PI * 2;
+        const t2 = ((i + 1) / segments) * Math.PI * 2;
+        
+        const r1 = radius * (0.6 + 0.4 * Math.sin(t1 * 7 + time * 2));
+        const r2 = radius * (0.6 + 0.4 * Math.sin(t2 * 7 + time * 2));
+        
+        let px1 = Math.cos(t1) * r1, py1 = Math.sin(t1) * r1, pz1 = Math.cos(t1 * 5 + time) * radius * 0.5;
+        let px2 = Math.cos(t2) * r2, py2 = Math.sin(t2) * r2, pz2 = Math.cos(t2 * 5 + time) * radius * 0.5;
+        
+        let x1 = px1 * cosZ - py1 * sinZ, y1 = px1 * sinZ + py1 * cosZ, z1 = pz1;
+        let y1x = y1 * cosX - z1 * sinX, z1x = y1 * sinX + z1 * cosX;
+        let x1y = x1 * cosY + z1x * sinY, z1y = -x1 * sinY + z1x * cosY;
+        
+        let x2 = px2 * cosZ - py2 * sinZ, y2 = px2 * sinZ + py2 * cosZ, z2 = pz2;
+        let y2x = y2 * cosX - z2 * sinX, z2x = y2 * sinX + z2 * cosX;
+        let x2y = x2 * cosY + z2x * sinY, z2y = -x2 * sinY + z2x * cosY;
+        
+        positions[offset * 3] = cx + x1y; positions[offset * 3 + 1] = cy + y1x; positions[offset * 3 + 2] = cz + z1y;
+        colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+        offset++;
+        
+        positions[offset * 3] = cx + x2y; positions[offset * 3 + 1] = cy + y2x; positions[offset * 3 + 2] = cz + z2y;
+        colors[offset * 3] = r * opacity; colors[offset * 3 + 1] = g * opacity; colors[offset * 3 + 2] = b * opacity;
+        offset++;
+    }
+    return offset;
+}
+
 const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAudioMetrics: any }) => {
   const lineRef = useRef<THREE.Line>(null);
   const positionsRef = useRef<Float32Array>(new Float32Array(0));
   const colorsRef = useRef<Float32Array>(new Float32Array(0));
   const materialRef = useRef<THREE.LineBasicMaterial>(null);
+  
+  const maxSgPoints = 100000;
+  const sgPositionsRef = useRef<Float32Array>(new Float32Array(maxSgPoints * 3));
+  const sgColorsRef = useRef<Float32Array>(new Float32Array(maxSgPoints * 3));
+  const sgGeometryRef = useRef<THREE.BufferGeometry>(null);
+  const sgMaterialRef = useRef<THREE.LineBasicMaterial>(null);
   
   const smoothedVolRef = useRef<number>(0);
   const smoothedFreqRef = useRef<number>(0);
@@ -88,6 +263,45 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
 
     const timeSpeed = params.autoPilotMode === 'genesis' ? params.hueSpeed * 0.2 : params.hueSpeed;
     timeRef.current += timeSpeed;
+
+    // --- AUTO RESONANCE LOGIC ---
+    let currentSgSettings = params.sgSettings;
+    if (params.autoPilotMode === 'genesis' && params.sgAutoResonance) {
+        const t = timeRef.current;
+        currentSgSettings = { ...params.sgSettings };
+        const modes: ('goldenSpiral' | 'flowerOfLife' | 'quantumWave' | 'torus')[] = ['goldenSpiral', 'flowerOfLife', 'quantumWave', 'torus'];
+        
+        modes.forEach((mode, i) => {
+            const phi = 1.6180339;
+            const phase = i * phi * Math.PI;
+            
+            const slowOsc = Math.sin(t * 0.02 + phase);
+            const midOsc = Math.cos(t * 0.05 + phase * phi);
+            const fastOsc = Math.sin(t * 0.1 + phase / phi);
+            
+            const complexity = Math.max(2, Math.min(4, Math.floor(3 + slowOsc + sVol * 1.5)));
+            const scale = 0.1 + (sVol * 0.03) + (midOsc * 0.02);
+            const activeCount = params.sgResonanceModes?.length || 1;
+            const opacityDamping = Math.sqrt(activeCount);
+            
+            const lineOpacity = (0.4 + sVol * 0.2 + fastOsc * 0.1) / opacityDamping;
+            const bgOpacity = (0.08 + sVol * 0.04 + slowOsc * 0.02) / opacityDamping;
+            const thickness = 0.1 + sVol * 0.05 + (sFreq > 0.8 ? 0.05 : 0);
+            const flowSpeed = 0.2 + slowOsc * 0.05 + midOsc * 0.05;
+            const audioReactivity = 4.0 + sFreq * 2.0;
+            
+            currentSgSettings[mode] = {
+                complexity,
+                connectionSpan: Math.floor(100 + slowOsc * 20),
+                scale: Math.max(0.05, scale),
+                lineOpacity: Math.max(0.1, Math.min(1.0, lineOpacity)),
+                bgOpacity: Math.max(0.0, Math.min(1.0, bgOpacity)),
+                thickness: Math.max(0.05, thickness),
+                flowSpeed,
+                audioReactivity
+            };
+        });
+    }
 
     let displayBaseHue = params.baseHue;
     if (params.harmonicColor || params.autoPilotMode !== 'drift') {
@@ -143,36 +357,46 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
 
       // Genesis perturbation
       if (params.autoPilotMode === 'genesis') {
-          const t = timeRef.current * 0.2;
-          const react = params.sgAudioReactivity;
           const modes = params.sgResonanceModes || ['flowerOfLife'];
           const activeModes = modes.length > 0 ? modes : ['flowerOfLife'];
           
           let totalOffsetX = 0;
           let totalOffsetY = 0;
+          let totalOffsetZ = 0;
           
           activeModes.forEach(mode => {
+              const settings = currentSgSettings[mode];
+              const react = settings.audioReactivity;
+              const complexity = settings.complexity;
+              const scale = settings.scale * 10; // scale up for 3D
+              const t = timeRef.current * settings.flowSpeed;
+              
               if (mode === 'goldenSpiral') {
-                  const offset = Math.sin(angle * 1.6180339 - t) * 2 * sVol * react;
+                  const offset = Math.sin(angle * 1.6180339 * complexity - t) * scale * sVol * react;
                   totalOffsetX += Math.cos(angle) * offset;
                   totalOffsetY += Math.sin(angle) * offset;
+                  totalOffsetZ += Math.cos(angle * 2) * offset;
               } else if (mode === 'quantumWave') {
-                  const wave = Math.sin(n * 0.1 - t) * Math.cos(n * 0.05 + t);
-                  totalOffsetX += wave * 3 * sVol * react;
-                  totalOffsetY -= wave * 3 * sVol * react;
+                  const wave = Math.sin(n * 0.1 * complexity - t) * Math.cos(n * 0.05 + t);
+                  totalOffsetX += wave * scale * 5 * sVol * react;
+                  totalOffsetY -= wave * scale * 5 * sVol * react;
+                  totalOffsetZ += Math.sin(n * 0.05) * scale * 5 * sVol * react;
               } else if (mode === 'flowerOfLife') {
-                  const hex = Math.cos(angle * 6 + t) * 2 * sVol * react;
+                  const hex = Math.cos(angle * 6 * complexity + t) * scale * 3 * sVol * react;
                   totalOffsetX += Math.cos(angle) * hex;
                   totalOffsetY += Math.sin(angle) * hex;
+                  totalOffsetZ += Math.sin(angle * 3) * hex;
               } else if (mode === 'torus') {
-                  const fold = Math.sin(dist * 0.1 - t * 2) * 2 * sVol * react;
+                  const fold = Math.sin(dist * 0.1 * complexity - t * 2) * scale * 4 * sVol * react;
                   totalOffsetX += Math.cos(angle) * fold;
                   totalOffsetY += Math.sin(angle) * fold;
+                  totalOffsetZ += Math.cos(dist * 0.05) * fold;
               }
           });
           
           px += totalOffsetX / Math.sqrt(activeModes.length);
           py += totalOffsetY / Math.sqrt(activeModes.length);
+          pz += totalOffsetZ / Math.sqrt(activeModes.length);
       }
 
       positions[n * 3] = px;
@@ -202,34 +426,193 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
       colors[n * 3 + 2] = color.b;
     }
 
-    geometryRef.current.setDrawRange(0, params.iter);
-    geometryRef.current.attributes.position.needsUpdate = true;
-    geometryRef.current.attributes.color.needsUpdate = true;
+    if (geometryRef.current) {
+      geometryRef.current.setDrawRange(0, params.iter);
+      geometryRef.current.attributes.position.needsUpdate = true;
+      geometryRef.current.attributes.color.needsUpdate = true;
+    }
     
     if (materialRef.current) {
-      materialRef.current.linewidth = params.vrThickness + sVol * 5;
+      if ('linewidth' in materialRef.current) {
+        (materialRef.current as any).linewidth = params.vrThickness + sVol * 5;
+      }
+    }
+
+    // --- SACRED GEOMETRY 3D (Layers & Nodes) ---
+    let sgOffset = 0;
+    const sgPositions = sgPositionsRef.current;
+    const sgColors = sgColorsRef.current;
+
+    if (params.autoPilotMode === 'genesis' && params.geometryData) {
+        const modes = params.sgResonanceModes || ['flowerOfLife'];
+        const activeModes = modes.length > 0 ? modes : ['flowerOfLife'];
+        const regime = params.geometryData.regime;
+        const baseLightness = regime === 'reciprocal' ? params.brightness + 30 : params.brightness + 15;
+
+        if (params.sgDrawMode === 'layers') {
+            activeModes.forEach((mode, modeIndex) => {
+                const settings = currentSgSettings[mode];
+                const numLayers = Math.max(3, Math.floor(settings.complexity * 5)); // More layers for VR tunnel
+                const baseRadius = 10 * settings.scale; // Larger base radius
+                const flowSpeed = settings.flowSpeed * 0.2;
+                const tunnelDepth = params.vrDepth * 20; // Deep tunnel
+                
+                for (let i = 0; i < numLayers; i++) {
+                    const layerProgress = i / numLayers;
+                    // Flow towards camera
+                    const zFraction = (layerProgress + timeRef.current * flowSpeed) % 1.0;
+                    
+                    // Z position: from slightly behind camera to deep in the distance
+                    const cz = (0.1 - zFraction) * tunnelDepth;
+                    
+                    // Radius pulses with audio
+                    const radius = baseRadius * (1 + sVol * settings.audioReactivity * 0.5);
+                    
+                    // Rotations
+                    const rz = zFraction * Math.PI * 2 + timeRef.current * 0.5 * (modeIndex % 2 === 0 ? 1 : -1) + (modeIndex * Math.PI / activeModes.length);
+                    const rx = Math.sin(timeRef.current * 0.3 + i) * 0.5 * sVol * settings.audioReactivity;
+                    const ry = Math.cos(timeRef.current * 0.4 + i) * 0.5 * sVol * settings.audioReactivity;
+                    
+                    // Color and Opacity
+                    const hueOffset = zFraction * params.hueRange;
+                    const layerHue = (displayBaseHue + hueOffset + modeIndex * 30) % 360;
+                    const layerLightness = Math.min(100, baseLightness + sVol * 50 * settings.audioReactivity);
+                    
+                    // Fade out in distance and very close to camera
+                    const distanceFade = Math.sin(zFraction * Math.PI); 
+                    const opacity = Math.min(1.0, settings.lineOpacity * distanceFade * (0.5 + 1.5 * sVol * settings.audioReactivity) * 2.0);
+                    
+                    if (opacity > 0.01 && sgOffset < maxSgPoints - 2000) {
+                        const color = new THREE.Color().setHSL(layerHue / 360, params.saturation / 100, layerLightness / 100);
+                        
+                        if (mode === 'flowerOfLife') {
+                            sgOffset = addFlowerOfLife3D(sgPositions, sgColors, sgOffset, 0, 0, cz, radius, rx, ry, rz, color.r, color.g, color.b, opacity);
+                        } else if (mode === 'torus') {
+                            sgOffset = addTorus3D(sgPositions, sgColors, sgOffset, 0, 0, cz, radius, rx, ry, rz, color.r, color.g, color.b, opacity, timeRef.current);
+                        } else if (mode === 'quantumWave') {
+                            sgOffset = addQuantumWave3D(sgPositions, sgColors, sgOffset, 0, 0, cz, radius, rx, ry, rz, timeRef.current, color.r, color.g, color.b, opacity);
+                        } else if (mode === 'goldenSpiral') {
+                            sgOffset = addGoldenSpiral3D(sgPositions, sgColors, sgOffset, 0, 0, cz, radius, rx, ry, rz, color.r, color.g, color.b, opacity);
+                        }
+                    }
+                }
+            });
+        } else if (params.sgDrawMode === 'nodes' && params.sgShowNodes) {
+            activeModes.forEach((mode, modeIndex) => {
+                const settings = currentSgSettings[mode];
+                const numNodes = Math.max(2, Math.floor(settings.complexity * 2));
+                const step = params.iter / numNodes;
+                const flowSpeed = settings.flowSpeed * 20; 
+                const timeOffset = timeRef.current * flowSpeed; 
+                
+                for (let i = 0; i < numNodes; i++) {
+                    const t1 = timeOffset + i * step;
+                    const len = params.iter;
+                    let safeT = ((t1 % len) + len) % len;
+                    const idx = Math.floor(safeT);
+                    
+                    if (idx * 3 + 2 < positions.length && sgOffset < maxSgPoints - 2000) {
+                        const ptX = positions[idx * 3];
+                        const ptY = positions[idx * 3 + 1];
+                        const ptZ = positions[idx * 3 + 2];
+                        const mag = Math.sqrt(ptX*ptX + ptY*ptY + ptZ*ptZ);
+                        
+                        let radius = (mag * 0.1 + 2) * settings.scale;
+                        radius *= (1.0 + sVol * settings.audioReactivity * 1.5);
+                        
+                        const hueOffset = (i / numNodes) * params.hueRange;
+                        const nodeHue = (displayBaseHue + hueOffset + modeIndex * 45) % 360;
+                        const nodeLightness = Math.min(100, baseLightness + sVol * 50 * settings.audioReactivity);
+                        
+                        const opacity = Math.min(1.0, settings.lineOpacity * (0.4 + 1.6 * sVol * settings.audioReactivity) * 2.0);
+                        
+                        // 3D Rotation spinning wildly but harmonically
+                        const rx = timeRef.current * 1.1 + i * 0.1;
+                        const ry = timeRef.current * 1.3 + i * 0.2;
+                        const rz = timeRef.current * 0.7 + i * 0.3 + (modeIndex * Math.PI / activeModes.length);
+                        
+                        const color = new THREE.Color().setHSL(nodeHue / 360, params.saturation / 100, nodeLightness / 100);
+                        
+                        if (mode === 'flowerOfLife') {
+                            sgOffset = addFlowerOfLife3D(sgPositions, sgColors, sgOffset, ptX, ptY, ptZ, radius, rx, ry, rz, color.r, color.g, color.b, opacity);
+                        } else if (mode === 'torus') {
+                            sgOffset = addTorus3D(sgPositions, sgColors, sgOffset, ptX, ptY, ptZ, radius, rx, ry, rz, color.r, color.g, color.b, opacity, timeRef.current);
+                        } else if (mode === 'quantumWave') {
+                            sgOffset = addQuantumWave3D(sgPositions, sgColors, sgOffset, ptX, ptY, ptZ, radius, rx, ry, rz, timeRef.current, color.r, color.g, color.b, opacity);
+                        } else if (mode === 'goldenSpiral') {
+                            sgOffset = addGoldenSpiral3D(sgPositions, sgColors, sgOffset, ptX, ptY, ptZ, radius, rx, ry, rz, color.r, color.g, color.b, opacity);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    if (sgGeometryRef.current) {
+        sgGeometryRef.current.setDrawRange(0, sgOffset);
+        sgGeometryRef.current.attributes.position.needsUpdate = true;
+        sgGeometryRef.current.attributes.color.needsUpdate = true;
     }
   });
 
   return (
     <group>
-      <line ref={lineRef}>
-        <bufferGeometry ref={geometryRef}>
+      {params.autoPilotMode === 'genesis' && params.sgDrawMode === 'nodes' ? (
+        <points>
+          <bufferGeometry ref={geometryRef}>
+            <bufferAttribute
+              attach="attributes-position"
+              count={params.iter}
+              array={positionsRef.current}
+              itemSize={3}
+            />
+            <bufferAttribute
+              attach="attributes-color"
+              count={params.iter}
+              array={colorsRef.current}
+              itemSize={3}
+            />
+          </bufferGeometry>
+          <pointsMaterial size={params.vrThickness * 0.1} vertexColors transparent opacity={params.trail} sizeAttenuation={true} />
+        </points>
+      ) : (
+        <line ref={lineRef}>
+          <bufferGeometry ref={geometryRef}>
+            <bufferAttribute
+              attach="attributes-position"
+              count={params.iter}
+              array={positionsRef.current}
+              itemSize={3}
+            />
+            <bufferAttribute
+              attach="attributes-color"
+              count={params.iter}
+              array={colorsRef.current}
+              itemSize={3}
+            />
+          </bufferGeometry>
+          <lineBasicMaterial ref={materialRef} vertexColors transparent opacity={params.trail} />
+        </line>
+      )}
+      
+      {/* Sacred Geometry Overlay */}
+      <lineSegments>
+        <bufferGeometry ref={sgGeometryRef}>
           <bufferAttribute
             attach="attributes-position"
-            count={params.iter}
-            array={positionsRef.current}
+            count={maxSgPoints}
+            array={sgPositionsRef.current}
             itemSize={3}
           />
           <bufferAttribute
             attach="attributes-color"
-            count={params.iter}
-            array={colorsRef.current}
+            count={maxSgPoints}
+            array={sgColorsRef.current}
             itemSize={3}
           />
         </bufferGeometry>
-        <lineBasicMaterial ref={materialRef} vertexColors transparent opacity={params.trail} />
-      </line>
+        <lineBasicMaterial ref={sgMaterialRef} vertexColors transparent opacity={1.0} blending={THREE.AdditiveBlending} depthWrite={false} />
+      </lineSegments>
     </group>
   );
 };
@@ -385,6 +768,8 @@ const DragRotation = ({ active, targetGroupRef }: { active: boolean, targetGroup
       };
 
       targetRotation.current.x += deltaMove.y * 0.005;
+      // Clamp X rotation to prevent flipping upside down and gimbal lock
+      targetRotation.current.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, targetRotation.current.x));
       targetRotation.current.y += deltaMove.x * 0.005;
 
       previousMousePosition.current = { x: e.clientX, y: e.clientY };
@@ -557,7 +942,7 @@ const VisualizerVR: React.FC<VisualizerVRProps> = ({ params, getAudioMetrics, se
   }, []);
 
   return (
-    <div className={`w-full h-full relative ${params.arMode ? 'bg-transparent' : 'bg-black'}`}>
+    <div className={`w-full h-full relative ${params.arMode ? 'bg-transparent' : 'bg-black'}`} style={{ touchAction: 'none' }}>
       {params.showIndicators && (
         <div className="absolute top-4 left-4 z-50 flex gap-2">
           {!params.arMode ? (
@@ -602,16 +987,9 @@ const VisualizerVR: React.FC<VisualizerVRProps> = ({ params, getAudioMetrics, se
           <VRMenu params={params} setParams={setParams} audioActive={audioActive} toggleAudio={toggleAudio} visible={menuVisible} />
         </XR>
 
-        {!hasOrientation && !params.vrDragRotation && (
-          <OrbitControls 
-            enablePan={false} 
-            enableZoom={false} 
-            target={[0, 0, params.vrSymmetric ? -10 : 0]} 
-          />
-        )}
-        {hasOrientation && !params.vrDragRotation && <DeviceOrientationControls />}
+        {hasOrientation && <DeviceOrientationControls />}
         
-        <DragRotation active={params.vrDragRotation} targetGroupRef={spiralGroupRef} />
+        <DragRotation active={true} targetGroupRef={spiralGroupRef} />
         
         <CameraUpdater distance={params.vrDistance} isSymmetric={params.vrSymmetric} />
         <StereoCamera active={params.vrSplitScreen} />
