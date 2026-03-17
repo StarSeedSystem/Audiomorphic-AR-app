@@ -11,6 +11,17 @@ export interface GeometryInfo {
   name: string;
 }
 
+export interface SacredGeometrySettings {
+  complexity: number;
+  connectionSpan: number;
+  scale: number;
+  lineOpacity: number;
+  bgOpacity: number;
+  thickness: number;
+  flowSpeed: number;
+  audioReactivity: number;
+}
+
 export interface VisualizerParams {
   k: number;          // Base expansion factor
   psi: number;        // Base rotation angle
@@ -41,16 +52,16 @@ export interface VisualizerParams {
   autoSpeed: number; // Speed of the base pattern drift
   
   // Sacred Geometry Params (Genesis Mode)
-  sgResonanceMode: SacredGeometryMode;
-  sgComplexity: number;
-  sgConnectionSpan: number;
-  sgScale: number;
-  sgOpacity: number;
-  sgFlowSpeed: number;
-  sgAudioReactivity: number;
+  sgResonanceModes: SacredGeometryMode[];
+  sgSettings: Record<SacredGeometryMode, SacredGeometrySettings>;
+  sgShowNodes: boolean;
+  sgDrawMode: 'nodes' | 'layers';
+  sgAutoResonance: boolean;
   
-  // VR Params
+  // VR/AR Params
   vrMode: boolean;
+  arMode: boolean;
+  vrDragRotation: boolean;
   vrDepth: number;
   vrDistance: number;
   vrSplitScreen: boolean;
@@ -58,12 +69,27 @@ export interface VisualizerParams {
   vrThickness: number;
   vrSymmetric: boolean;
   
+  // AR Filters
+  arFilter: 'none' | 'psychedelic' | 'noir' | 'neon' | 'glitch' | 'dream' | 'hypnotic';
+  arIntensity: number;
+  
   // UI Params
   showIndicators: boolean;
   
   // Live Math Data (Read-only for UI)
   geometryData?: GeometryInfo;
 }
+
+const defaultSGSettings: SacredGeometrySettings = {
+  complexity: 3.0,
+  connectionSpan: 100.0,
+  scale: 0.1,
+  lineOpacity: 0.5,
+  bgOpacity: 0.1,
+  thickness: 0.1,
+  flowSpeed: 0.2,
+  audioReactivity: 5.0
+};
 
 export const DEFAULT_PARAMS: VisualizerParams = {
   k: 1.008,           // Factor K (Expansión)
@@ -92,21 +118,29 @@ export const DEFAULT_PARAMS: VisualizerParams = {
   autoViscosity: 0.963, // Viscosidad
   autoSpeed: 1.0,     // Velocidad Deriva
 
-  sgResonanceMode: 'flowerOfLife',
-  sgComplexity: 12,
-  sgConnectionSpan: 13,
-  sgScale: 1.5,
-  sgOpacity: 0.6,
-  sgFlowSpeed: 0.5, // Slower, calmer flow
-  sgAudioReactivity: 1.0, // Smoother reactivity
+  sgResonanceModes: ['flowerOfLife'],
+  sgSettings: {
+    goldenSpiral: { ...defaultSGSettings },
+    flowerOfLife: { ...defaultSGSettings },
+    quantumWave: { ...defaultSGSettings },
+    torus: { ...defaultSGSettings }
+  },
+  sgShowNodes: true,
+  sgDrawMode: 'layers',
+  sgAutoResonance: true,
 
   vrMode: false,
+  arMode: false,
+  vrDragRotation: false,
   vrDepth: 20,
   vrDistance: 0,
   vrSplitScreen: false,
   vrRadius: 5,
   vrThickness: 2,
   vrSymmetric: true,
+  
+  arFilter: 'none',
+  arIntensity: 0.5,
   
   showIndicators: true
 };

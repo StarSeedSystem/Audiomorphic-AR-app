@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { VisualizerParams } from '../types';
+import { VisualizerParams, SacredGeometryMode, SacredGeometrySettings } from '../types';
 import { Activity, Zap, Maximize, Minimize, RotateCw, Palette, Target, Music, BrainCircuit, Wind, Droplets, Waves, Shuffle, Sprout, Glasses } from 'lucide-react';
 
 interface ControlPanelProps {
@@ -11,6 +11,7 @@ interface ControlPanelProps {
 
 const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioActive, toggleAudio }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [selectedSgEditMode, setSelectedSgEditMode] = useState<SacredGeometryMode>('flowerOfLife');
 
   useEffect(() => {
     const handleFullScreenChange = () => {
@@ -79,6 +80,66 @@ const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioAct
       />
     </div>
   );
+
+  const renderSgControl = (
+    label: string, 
+    key: keyof SacredGeometrySettings, 
+    min: number, 
+    max: number, 
+    step: number
+  ) => {
+    const value = params.sgSettings[selectedSgEditMode][key];
+    return (
+      <div className="mb-5 transition-opacity duration-500 opacity-100">
+        <div className="flex justify-between items-end mb-2">
+          <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2">
+            {label}
+          </label>
+          <input
+            type="number"
+            step="any"
+            value={Number(value).toFixed(3)}
+            onChange={(e) => {
+              const val = parseFloat(e.target.value);
+              if (isNaN(val)) return;
+              setParams(prev => ({
+                ...prev,
+                sgSettings: {
+                  ...prev.sgSettings,
+                  [selectedSgEditMode]: {
+                    ...prev.sgSettings[selectedSgEditMode],
+                    [key]: val
+                  }
+                }
+              }));
+            }}
+            className="font-mono text-xs text-emerald-300 bg-transparent border-b border-gray-700 focus:border-emerald-500 outline-none text-right w-20 hover:border-gray-500 transition-colors"
+          />
+        </div>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => {
+            const val = parseFloat(e.target.value);
+            setParams(prev => ({
+              ...prev,
+              sgSettings: {
+                ...prev.sgSettings,
+                [selectedSgEditMode]: {
+                  ...prev.sgSettings[selectedSgEditMode],
+                  [key]: val
+                }
+              }
+            }));
+          }}
+          className="w-full h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-emerald-500 hover:accent-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        />
+      </div>
+    );
+  };
 
   return (
     <div className="w-80 bg-gray-900/80 backdrop-blur-xl border-r border-gray-800 h-full flex flex-col shadow-2xl z-10 relative">
@@ -165,7 +226,10 @@ const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioAct
                         <Waves size={10} /> Armónico
                       </button>
                       <button
-                        onClick={() => handleChange('autoPilotMode', 'genesis')}
+                        onClick={() => {
+                          handleChange('autoPilotMode', 'genesis');
+                          handleChange('sgResonanceModes', ['goldenSpiral', 'flowerOfLife', 'quantumWave', 'torus']);
+                        }}
                         className={`flex-1 flex items-center justify-center gap-1 py-1.5 text-[9px] uppercase font-bold rounded transition-all ${
                           params.autoPilotMode === 'genesis' 
                             ? 'bg-emerald-500 text-white shadow-sm' 
@@ -232,7 +296,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioAct
               
               <div className="mb-4">
                 <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 mb-2">
-                  Estilo de Resonancia
+                  Estilos de Resonancia (Combinables)
                 </label>
                 <div className="grid grid-cols-2 gap-1 bg-gray-900/50 p-1 rounded-lg border border-emerald-500/20">
                   {[
@@ -240,28 +304,133 @@ const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioAct
                     { id: 'flowerOfLife', label: 'Flor de la Vida' },
                     { id: 'quantumWave', label: 'Onda Cuántica' },
                     { id: 'torus', label: 'Toroide' }
-                  ].map(mode => (
-                    <button
-                      key={mode.id}
-                      onClick={() => handleChange('sgResonanceMode', mode.id)}
-                      className={`py-1.5 px-1 text-[9px] uppercase font-bold rounded transition-all ${
-                        params.sgResonanceMode === mode.id 
-                          ? 'bg-emerald-500 text-white shadow-sm' 
-                          : 'text-gray-400 hover:text-gray-200'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
+                  ].map(mode => {
+                    const isActive = params.sgResonanceModes?.includes(mode.id as any);
+                    return (
+                      <button
+                        key={mode.id}
+                        onClick={() => {
+                          const currentModes = params.sgResonanceModes || [];
+                          let newModes;
+                          if (isActive) {
+                            newModes = currentModes.filter(m => m !== mode.id);
+                            if (newModes.length === 0) newModes = [mode.id]; // Keep at least one
+                          } else {
+                            newModes = [...currentModes, mode.id];
+                          }
+                          handleChange('sgResonanceModes', newModes);
+                        }}
+                        className={`py-1.5 px-1 text-[9px] uppercase font-bold rounded transition-all ${
+                          isActive 
+                            ? 'bg-emerald-500 text-white shadow-sm' 
+                            : 'text-gray-400 hover:text-gray-200'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {renderControl("Complejidad (Nodos)", "sgComplexity", 3, 100, 1)}
-              {renderControl("Distancia Conexión", "sgConnectionSpan", 1, 100, 1)}
-              {renderControl("Escala (Tamaño)", "sgScale", 0.1, 5.0, 0.1)}
-              {renderControl("Opacidad", "sgOpacity", 0.0, 1.0, 0.05)}
-              {renderControl("Velocidad Flujo", "sgFlowSpeed", -5.0, 5.0, 0.1)}
-              {renderControl("Reactividad Audio", "sgAudioReactivity", 0.0, 5.0, 0.1)}
+              <div className="mb-4">
+                <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 mb-2">
+                  Modo de Dibujo
+                </label>
+                <div className="grid grid-cols-2 gap-1 bg-gray-900/50 p-1 rounded-lg border border-emerald-500/20">
+                  <button
+                    onClick={() => handleChange('sgDrawMode', 'layers')}
+                    className={`py-1.5 px-1 text-[9px] uppercase font-bold rounded transition-all ${
+                      params.sgDrawMode === 'layers' 
+                        ? 'bg-emerald-500 text-white shadow-sm' 
+                        : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    Capas Infinitas
+                  </button>
+                  <button
+                    onClick={() => handleChange('sgDrawMode', 'nodes')}
+                    className={`py-1.5 px-1 text-[9px] uppercase font-bold rounded transition-all ${
+                      params.sgDrawMode === 'nodes' 
+                        ? 'bg-emerald-500 text-white shadow-sm' 
+                        : 'text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    Nodos en Espiral
+                  </button>
+                </div>
+              </div>
+
+              {params.sgDrawMode === 'nodes' && (
+                <div className="mb-5 flex justify-between items-center">
+                   <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 cursor-pointer group">
+                      <span className="group-hover:text-gray-300 transition-colors">Mostrar Nodos Emanantes</span>
+                   </label>
+                   <div 
+                     onClick={() => handleChange('sgShowNodes', !params.sgShowNodes)}
+                     className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors duration-300 ${params.sgShowNodes ? 'bg-emerald-500/50 border border-emerald-400' : 'bg-gray-700 border border-gray-600'}`}
+                   >
+                     <div className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-all duration-300 ${params.sgShowNodes ? 'left-5' : 'left-1'}`}></div>
+                   </div>
+                </div>
+              )}
+
+              <div className="mb-5 flex justify-between items-center">
+                 <label className="text-xs uppercase tracking-wider text-emerald-400 flex items-center gap-2 cursor-pointer group">
+                    <span className="group-hover:text-emerald-300 transition-colors">Resonancia Automática</span>
+                 </label>
+                 <div 
+                   onClick={() => handleChange('sgAutoResonance', !params.sgAutoResonance)}
+                   className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors duration-300 ${params.sgAutoResonance ? 'bg-emerald-500/50 border border-emerald-400' : 'bg-gray-700 border border-gray-600'}`}
+                 >
+                   <div className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-all duration-300 ${params.sgAutoResonance ? 'left-5' : 'left-1'}`}></div>
+                 </div>
+              </div>
+
+              {!params.sgAutoResonance ? (
+                <>
+                  <div className="mb-4 mt-6">
+                    <label className="text-xs uppercase tracking-wider text-emerald-400 flex items-center gap-2 mb-2">
+                      Ajustes Independientes
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 bg-gray-900/50 p-1 rounded-lg border border-emerald-500/20 mb-4">
+                      {[
+                        { id: 'goldenSpiral', label: 'Espiral Áurea' },
+                        { id: 'flowerOfLife', label: 'Flor de la Vida' },
+                        { id: 'quantumWave', label: 'Onda Cuántica' },
+                        { id: 'torus', label: 'Toroide' }
+                      ].map(mode => (
+                        <button
+                          key={`edit-${mode.id}`}
+                          onClick={() => setSelectedSgEditMode(mode.id as SacredGeometryMode)}
+                          className={`py-1.5 px-1 text-[9px] uppercase font-bold rounded transition-all ${
+                            selectedSgEditMode === mode.id 
+                              ? 'bg-emerald-600 text-white shadow-sm' 
+                              : 'text-gray-400 hover:text-gray-200 bg-gray-800/50'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {renderSgControl("Complejidad (Nodos)", "complexity", 1, 100, 1)}
+                  {renderSgControl("Distancia Conexión", "connectionSpan", 1, 100, 1)}
+                  {renderSgControl("Escala (Tamaño)", "scale", 0.01, 5.0, 0.01)}
+                  {renderSgControl("Opacidad Líneas", "lineOpacity", 0.0, 1.0, 0.01)}
+                  {renderSgControl("Opacidad Fondo", "bgOpacity", 0.0, 1.0, 0.01)}
+                  {renderSgControl("Grosor de Línea", "thickness", 0.01, 5.0, 0.01)}
+                  {renderSgControl("Velocidad Flujo", "flowSpeed", -5.0, 5.0, 0.01)}
+                  {renderSgControl("Reactividad Audio", "audioReactivity", 0.0, 10.0, 0.1)}
+                </>
+              ) : (
+                <div className="mt-4 p-3 bg-emerald-900/20 border border-emerald-500/30 rounded-lg text-center">
+                  <p className="text-xs text-emerald-300 italic">
+                    La Resonancia Automática está controlando inteligentemente todos los parámetros geométricos en armonía con el sonido.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -300,6 +469,53 @@ const ControlPanel: React.FC<ControlPanelProps> = ({ params, setParams, audioAct
 
             {params.vrMode && (
               <div className="pl-4 border-l-2 border-purple-500/20 mb-4 bg-purple-500/5 rounded-r-lg pt-2 pr-2">
+                <div className="mb-5 flex justify-between items-center">
+                   <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 cursor-pointer group">
+                      <span className="group-hover:text-gray-300 transition-colors">Modo AR (Cámara)</span>
+                   </label>
+                   <div 
+                     onClick={() => handleChange('arMode', !params.arMode)}
+                     className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors duration-300 ${params.arMode ? 'bg-emerald-500/50 border border-emerald-400' : 'bg-gray-700 border border-gray-600'}`}
+                   >
+                     <div className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-all duration-300 ${params.arMode ? 'left-5' : 'left-1'}`}></div>
+                   </div>
+                </div>
+
+                {params.arMode && (
+                  <div className="mb-5">
+                    <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 mb-2">
+                      Filtro AR
+                    </label>
+                    <select 
+                      value={params.arFilter}
+                      onChange={(e) => handleChange('arFilter', e.target.value)}
+                      className="w-full bg-gray-900 border border-gray-700 text-cyan-300 text-xs rounded p-1 outline-none focus:border-cyan-500"
+                    >
+                      <option value="none">Ninguno</option>
+                      <option value="psychedelic">Psicodélico</option>
+                      <option value="noir">Noir (Blanco y Negro)</option>
+                      <option value="neon">Neón</option>
+                      <option value="glitch">Glitch</option>
+                      <option value="dream">Sueño</option>
+                      <option value="hypnotic">Hipnótico</option>
+                    </select>
+                    <div className="mt-3">
+                      {renderControl("Intensidad Filtro", "arIntensity", 0.0, 1.0, 0.05)}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mb-5 flex justify-between items-center">
+                   <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 cursor-pointer group">
+                      <span className="group-hover:text-gray-300 transition-colors">Rotación Manual (Arrastrar)</span>
+                   </label>
+                   <div 
+                     onClick={() => handleChange('vrDragRotation', !params.vrDragRotation)}
+                     className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors duration-300 ${params.vrDragRotation ? 'bg-purple-500/50 border border-purple-400' : 'bg-gray-700 border border-gray-600'}`}
+                   >
+                     <div className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-all duration-300 ${params.vrDragRotation ? 'left-5' : 'left-1'}`}></div>
+                   </div>
+                </div>
                 <div className="mb-5 flex justify-between items-center">
                    <label className="text-xs uppercase tracking-wider text-gray-400 flex items-center gap-2 cursor-pointer group">
                       <span className="group-hover:text-gray-300 transition-colors">Pantalla Dividida</span>

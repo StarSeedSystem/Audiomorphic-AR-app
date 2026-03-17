@@ -30,8 +30,8 @@ export const useAudioAnalyzer = () => {
       dataArrayRef.current = new Uint8Array(analyserRef.current.frequencyBinCount);
       
       setIsActive(true);
-    } catch (err) {
-      console.error("Error accessing microphone:", err);
+    } catch (err: any) {
+      console.error("Error accessing microphone:", err?.message || err);
       setIsActive(false);
     }
   };

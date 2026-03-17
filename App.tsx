@@ -30,7 +30,7 @@ const lerp = (start: number, end: number, amt: number) => (1 - amt) * start + am
 // Angle interpolation
 const lerpAngle = (start: number, end: number, amt: number) => {
   const d = end - start;
-  const delta = (d + Math.PI * 2 + Math.PI) % (Math.PI * 2) - Math.PI;
+  const delta = (((d + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
   return start + delta * amt;
 };
 
@@ -240,8 +240,8 @@ const App: React.FC = () => {
           p.lastBeatTime = now;
           p.targetPsi = (Math.random() * Math.PI);
         }
-        const kDeviation = volume * 0.008; 
-        p.targetK = DEFAULT_PARAMS.k + kDeviation;
+        // Mantener la continuidad de la espiral sin que se adapte al volumen base
+        p.targetK = DEFAULT_PARAMS.k; 
         p.targetPsi += (frequency * 0.0002);
         p.targetHue = (p.currentParams.baseHue + 0.1) % 360;
       }
