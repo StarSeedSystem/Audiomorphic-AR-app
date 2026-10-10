@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { VisualizerParams, DEFAULT_PARAMS, SacredGeometrySettings, SacredGeometryMode } from '../types';
+import { tiempoAnimacion } from '../lib/estacionVisual';
 import {
   drawMetatron,
   drawMerkaba,
@@ -22,6 +23,12 @@ import {
 interface VisualizerCanvasProps {
   params: VisualizerParams;
   getAudioMetrics: (sensitivity: number, freqRange: number) => { volume: number, frequency: number };
+  /**
+   * StarSeed Link (2026-10-10): ms de reproducción de la estación en el reloj común, o null sin
+   * estación. Con estación, el tiempo de la animación sale de aquí y la espiral gira igual en todos
+   * los aparatos; sin ella, la app avanza como siempre (un paso por cuadro).
+   */
+  tiempoComun?: () => number | null;
 }
 
 // Shortest path interpolation for angles
@@ -208,13 +215,15 @@ const drawGoldenSpiral = (ctx: CanvasRenderingContext2D, cx: number, cy: number,
     ctx.restore();
 };
 
-const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({ params, getAudioMetrics }) => {
+const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({ params, getAudioMetrics, tiempoComun }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   
   // REFS FOR PERSISTENT LOOP STATE
   const paramsRef = useRef(params);
   const getMetricsRef = useRef(getAudioMetrics);
   const timeRef = useRef<number>(0);
+  const tiempoComunRef = useRef<(() => number | null) | undefined>(undefined);
+  tiempoComunRef.current = tiempoComun;
   const currentHueRef = useRef<number>(params.baseHue);
   
   // Fading modes tracking for autoOffscreenFade
@@ -424,7 +433,9 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({ params, getAudioMet
       // Update time unconditionally for animations
       // In Genesis mode, time moves slower for calmer, organic flow
       const timeSpeed = p.autoPilotMode === 'genesis' ? p.hueSpeed * 0.2 : p.hueSpeed;
-      timeRef.current += timeSpeed;
+      const posComun = tiempoComunRef.current ? tiempoComunRef.current() : null;
+      if (typeof posComun === 'number') timeRef.current = tiempoAnimacion(posComun, timeSpeed);
+      else timeRef.current += timeSpeed;
 
       // Color Calculation
       let displayBaseHue;

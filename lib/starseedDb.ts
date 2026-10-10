@@ -2,8 +2,8 @@
  * starseedDb.ts
  * ---------------------------------------------------------------------------
  * Conexión soberana con la nueva base de datos de StarSeed OS.
- * Proyecto activo (migrado el 2026-08-30): pqzdpmedcsgcedkvndzl
- * URL: https://pqzdpmedcsgcedkvndzl.supabase.co
+ * Proyecto: el que diga StarSeed OS (`lib/supabaseClient.ts`, StarSeed Link 2026-10-10);
+ * ya no se fija aquí (la base vieja pqzdpmedcsgcedkvndzl está retirada por tráfico).
  *
  * Principios:
  *  - LOCAL ES LA VERDAD: Tolerante a fallos sin conexión; el almacenamiento local
@@ -12,26 +12,16 @@
  *    `entity_state` y perfiles de `os_profiles`.
  */
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabaseClient';
 
-export const STARSEED_SUPABASE_URL = 'https://pqzdpmedcsgcedkvndzl.supabase.co';
-export const STARSEED_SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBxemRwbWVkY3NnY2Vka3ZuZHpsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgxMTk1MTIsImV4cCI6MjEwMzY5NTUxMn0.PSICGp-7LczYnrcv2oCDpozR3Khfbxe6vADUVNuvC-k';
+/** URL y clave anon del proyecto activo del OS (las da `config()` del kit; públicas por diseño). */
+export const STARSEED_SUPABASE_URL = SUPABASE_URL;
+export const STARSEED_SUPABASE_ANON_KEY = SUPABASE_ANON_KEY;
 
-let clientInstance: SupabaseClient | null = null;
-
+/** El MISMO cliente que el resto de la app: una sola sesión y un solo GoTrue en la página. */
 export function getStarSeedDb(): SupabaseClient {
-  if (!clientInstance) {
-    clientInstance = createClient(STARSEED_SUPABASE_URL, STARSEED_SUPABASE_ANON_KEY, {
-      auth: {
-        persistSession: true,
-        storageKey: 'starseed.auth',
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-    });
-  }
-  return clientInstance;
+  return supabase;
 }
 
 export interface StarSeedProfile {

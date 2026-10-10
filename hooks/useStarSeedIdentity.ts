@@ -43,6 +43,7 @@ const SESSION_KEYS = [
   'starseed_sovereign_user',
   'starseed.auth',
   'sb-pqzdpmedcsgcedkvndzl-auth-token',
+  'sb-jhgvhkypqadfdkkqoxta-auth-token',
   'starseed-auth-token-v2',
   'audiomorphic.starseed.linked.v2',
   'starseed.session',

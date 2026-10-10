@@ -14,6 +14,10 @@ import { useAuth } from './contexts/AuthContext';
 import ProfileMenu from './components/ProfileMenu';
 import { Zap, Activity, RotateCw, Star, Clock, Info, Heart } from 'lucide-react';
 import { EMBED, getPresetParams, getSyntheticMetrics } from './utils/embedMode';
+import EstacionStarSeed from './components/EstacionStarSeed';
+import { useEstacionStarSeed } from './hooks/useEstacionStarSeed';
+import { detenerPresencia, estadoPresencia, iniciarPresencia } from './lib/vinculoStarSeed';
+import { enlaceDesdeDireccion, TEXTO_FASE, textoReloj } from './lib/estacionVisual';
 
 // --- TREATISE DATA: GENESIS & MUSIC ---
 const GENESIS_STAGES = [
@@ -152,9 +156,29 @@ const App: React.FC = () => {
   const [showAbout, setShowAbout] = useState(false);
   const paramsRef = useRef<VisualizerParams>(params);
 
-  // Integración viva StarSeed OS: identidad, donaciones y presets en Supabase (pqzdpmedcsgcedkvndzl)
+  // Integración viva StarSeed OS: identidad, donaciones y presets en Supabase (el proyecto que diga el OS)
   const identity = useStarSeedIdentity();
-  const sync = useStarSeedSync(identity.user?.id || null);
+  // (2026-10-10) `identity.user` no existe en StarSeedIdentity: la sincronización en la nube nunca
+  // recibía el id y no arrancaba. El id es el de la cuenta (Supabase Auth) o el de la sesión del OS.
+  const idCuenta: string | null = (user as { id?: string } | null)?.id || (typeof identity.session?.id === 'string' ? identity.session.id : null);
+
+  // StarSeed Link (2026-10-10): la sesión de espiral como estación en vivo de StarSeed OS y la app
+  // como medio de su neurona. Sin estación no cambia nada.
+  const estacionSS = useEstacionStarSeed(params, setParams);
+  const [panelEstacion, setPanelEstacion] = useState<null | { modo: 'transmitir' | 'sintonizar'; enlace?: string }>(null);
+  const [presenciaTexto, setPresenciaTexto] = useState<string>(estadoPresencia());
+  useEffect(() => {
+    if (idCuenta) void iniciarPresencia().then(setPresenciaTexto);
+    else {
+      detenerPresencia();
+      setPresenciaTexto(estadoPresencia());
+    }
+  }, [idCuenta]);
+  useEffect(() => {
+    const enlace = enlaceDesdeDireccion(window.location.href);
+    if (enlace) setPanelEstacion({ modo: 'sintonizar', enlace });
+  }, []);
+  const sync = useStarSeedSync(idCuenta);
   const subscription = useSubscription(identity.isLoggedIn, sync.addThankYouCard);
 
   const [infoHubOpen, setInfoHubOpen] = useState(() => {
@@ -889,6 +913,7 @@ const App: React.FC = () => {
           <VisualizerCanvas 
             params={params} 
             getAudioMetrics={getVisualMetrics}
+            tiempoComun={estacionSS.estacion ? estacionSS.tiempoComun : undefined}
           />
         )}
       </div>
@@ -933,6 +958,14 @@ const App: React.FC = () => {
            >
              <Info size={12} className="text-cyan-400" />
              <span className="font-semibold tracking-wide">Info</span>
+           </button>
+           <button
+             onClick={() => setPanelEstacion({ modo: 'transmitir' })}
+             className="flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full border border-indigo-500/40 bg-indigo-950/60 hover:bg-indigo-900/80 text-indigo-200 text-[11px] sm:text-xs font-mono backdrop-blur-md transition-all shadow-[0_0_12px_rgba(99,102,241,0.3)] pointer-events-auto cursor-pointer shrink-0"
+             title="Transmitir o sintonizar la espiral en una estación pública o privada de StarSeed OS"
+           >
+             <span className={`w-1.5 h-1.5 rounded-full ${estacionSS.foto?.fase === 'sonando' ? 'bg-emerald-400 animate-pulse' : estacionSS.estacion ? 'bg-amber-400' : 'bg-indigo-400'}`} />
+             <span className="font-semibold tracking-wide">{estacionSS.estacion ? `Estación · ${TEXTO_FASE[estacionSS.foto?.fase ?? 'esperando']}` : 'Estación'}</span>
            </button>
       </div>
       )}
@@ -1009,6 +1042,26 @@ const App: React.FC = () => {
         </>
       )}
 
+      {!EMBED.bg && panelEstacion && (
+        <EstacionStarSeed
+          est={estacionSS}
+          onClose={() => setPanelEstacion(null)}
+          modoInicial={panelEstacion.modo}
+          enlaceInicial={panelEstacion.enlace}
+          presencia={presenciaTexto}
+        />
+      )}
+      {!EMBED.bg && estacionSS.estacion && !panelEstacion && !params.showIndicators && (
+        <button
+          onClick={() => setPanelEstacion({ modo: 'transmitir' })}
+          className="fixed z-40 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur border border-indigo-500/40 text-[11px] font-mono text-indigo-100 cursor-pointer"
+          style={{ top: 'max(0.75rem, env(safe-area-inset-top))', left: 'max(0.75rem, env(safe-area-inset-left))' }}
+          aria-label="Abrir la estación en vivo"
+        >
+          <span className={`w-2 h-2 rounded-full ${estacionSS.foto?.fase === 'sonando' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+          Estación · {TEXTO_FASE[estacionSS.foto?.fase ?? 'esperando']} · {textoReloj(estacionSS.foto?.reloj)}
+        </button>
+      )}
       {!EMBED.bg && (
         <InfoHubModal
           open={infoHubOpen}

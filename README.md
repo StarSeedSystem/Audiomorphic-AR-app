@@ -117,3 +117,26 @@ El motor sigue el *Tratado de Unificación Armónica*: con α = V/2 (estructura)
 <div align="center">
 <sub>Creado por Alex Bordón Garrigós y la comunidad StarSeed.</sub>
 </div>
+
+## Vínculo con StarSeed OS («StarSeed Link», 2026-10-10)
+
+Audiomorphic está vinculada con StarSeed OS con el kit StarSeed Link (`lib/starseed-link/`, copia
+fiel del kit del OS; no se edita aquí). Contrato en el repo del OS:
+`architecture/vinculo-apps-starseed-link.md`.
+
+- **Cuenta**: la misma cuenta de StarSeed OS. La base de datos se pide al OS
+  (`/api/vinculo/config`) y ya no se fija en el código (`lib/supabaseClient.ts`): antes apuntaba a
+  la base vieja retirada (pqzdpmedcsgcedkvndzl) y el inicio de sesión fallaba. Un solo cliente para
+  toda la app (`lib/starseedDb.ts` devuelve el mismo).
+- **Estación en directo** (botón «Estación» arriba a la derecha): la sesión de espiral se transmite
+  en una estación pública o privada del OS, con el mismo enlace y reloj común; o se sintoniza una
+  por su enlace (`?estacion=<enlace>`). Viajan los parámetros de la espiral; la animación usa el
+  tiempo del reloj común, así gira igual en todos. Lo de cada aparato (VR/AR, menús, micrófono) no
+  viaja (`lib/estacionVisual.ts`, `hooks/useEstacionStarSeed.ts`).
+- **Enlace local sin internet** por código con otro aparato o una neurona del OS.
+- **Neurona**: con sesión iniciada, la app aparece como un medio de su neurona en el OS.
+- **Sincronización de presets en la nube**: ahora recibe el id de la cuenta (antes leía
+  `identity.user`, que no existe, y nunca arrancaba).
+- **Manifiesto**: `public/starseed-link.json`.
+
+Pruebas: `npm test` (sin dependencias nuevas).
