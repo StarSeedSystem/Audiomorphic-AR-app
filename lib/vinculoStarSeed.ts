@@ -24,7 +24,7 @@ import {
 import { aplicarVisual, parametrosQueViajan } from './estacionVisual';
 import type { VisualizerParams } from '../types';
 
-export const APP_STARSEED = { id: 'audiomorphic', nombre: 'Audiomorphic', version: '1.2.1' } as const;
+export const APP_STARSEED = { id: 'audiomorphic', nombre: 'Audiomorphic', version: '1.2.2' } as const;
 export const WEB_OFICIAL = 'https://audiomorphic.vercel.app';
 
 export const cliente = supabase as unknown as ClienteSupabase;

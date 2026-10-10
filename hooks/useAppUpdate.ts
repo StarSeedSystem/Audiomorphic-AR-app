@@ -69,9 +69,9 @@ export interface HardwarePermissionsState {
   fullscreen: boolean;  // Fullscreen API available
 }
 
-export const CURRENT_APP_VERSION = '1.2.1';
-export const CURRENT_BUILD_DATE = '2026-10-09';
-export const CURRENT_NATIVE_CONTAINER = '1.2.1';
+export const CURRENT_APP_VERSION = '1.2.2';
+export const CURRENT_BUILD_DATE = '2026-10-10';
+export const CURRENT_NATIVE_CONTAINER = '1.2.2';
 
 const GITHUB_REPO_URL = 'https://github.com/StarSeedSystem/Audiomorphic-AR-app';
 const GOOGLE_DRIVE_MIRROR = 'https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing';
@@ -120,6 +120,18 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
 };
 
 export const CHANGELOG_HISTORY: VersionChangelog[] = [
+  {
+    version: '1.2.2',
+    date: '2026-10-10',
+    type: 'native_required',
+    title: 'Vínculo con StarSeed OS: inicio de sesión reparado y la espiral en directo',
+    notes: [
+      'Inicio de sesión reparado: la app pide a StarSeed OS su base de datos activa (la vieja estaba retirada por tráfico).',
+      'Estación de StarSeed OS: transmite o sintoniza la espiral en una estación pública o privada, con el mismo enlace y reloj común que el OS.',
+      'Enlace local sin internet con otro aparato o una neurona del OS, por código.',
+      'La app aparece como medio de tu neurona en StarSeed OS y la sincronización de presets en la nube arranca con tu cuenta.',
+    ],
+  },
   {
     version: '1.2.1',
     date: '2026-10-09',
