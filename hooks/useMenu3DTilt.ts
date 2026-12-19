@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
-import { OrganicSpring, clamp, softLimit } from '../lib/oneEuroFilter';
+import { OneEuroFilter, OrganicSpring, clamp, softLimit } from '../lib/oneEuroFilter';
 import {
   DEFAULT_SPATIAL_MOTION_STATE,
   GyroSpatialMode,
@@ -78,8 +78,12 @@ export interface Menu3DTiltResult {
   onPointerLeave: () => void;
 }
 
-const STORAGE_MODE_KEY = 'audiomorphic_gyro_spatial_mode_v3';
+// v4: los modos giroscopio/cámara quedan APAGADOS por defecto en todos los dispositivos.
+// (La clave v3 guardaba 'ui' como valor por defecto y mantenía el giroscopio activo sin pedirlo.)
+const STORAGE_MODE_KEY = 'audiomorphic_gyro_spatial_mode_v4';
 const STORAGE_INTENSITY_KEY = 'audiomorphic_gyro_spatial_intensity_v3';
+/** Evento global para que todas las superficies (menú, Info, Auth) compartan el mismo modo. */
+export const GYRO_MODE_EVENT = 'audiomorphic:gyro-mode';
 
 function isGenuineIOSDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -89,18 +93,37 @@ function isGenuineIOSDevice(): boolean {
   return iOSUA || iPadOS13Up;
 }
 
-function readInitialMode(enableGlobalSpatial: boolean): GyroSpatialMode {
-  if (!enableGlobalSpatial || typeof window === 'undefined') return 'ui';
+/** Pantallas táctiles / estrechas: la ventana del menú solo se desplaza (paralaje 2D), sin rotación 3D. */
+function isCoarseOrNarrowDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.matchMedia?.('(pointer: coarse)')?.matches ||
+      window.matchMedia?.('(hover: none)')?.matches ||
+      window.innerWidth < 768
+  );
+}
+
+function readStoredMode(): GyroSpatialMode {
+  if (typeof window === 'undefined') return 'off';
   try {
     const saved = window.localStorage.getItem(STORAGE_MODE_KEY);
-    if (saved === 'off' || saved === 'ui' || saved === 'full3d') {
+    if (saved === 'off' || saved === 'ui' || saved === 'full3d' || saved === 'camera') {
       return saved;
     }
-    if (saved === 'camera') return 'full3d';
   } catch {
     /* ignore */
   }
-  return 'ui';
+  return 'off';
+}
+
+function readInitialMode(enableGlobalSpatial: boolean): GyroSpatialMode {
+  const stored = readStoredMode();
+  if (!enableGlobalSpatial) {
+    // Las tarjetas secundarias solo usan relieve de UI; la cámara y la escena 3D son del menú principal.
+    return stored === 'off' ? 'off' : 'ui';
+  }
+  // La cámara necesita un gesto del usuario para abrirse: al arrancar se restaura como Escena 3D.
+  return stored === 'camera' ? 'full3d' : stored;
 }
 
 function readInitialIntensity(): number {
@@ -249,130 +272,116 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
     return trackerRef.current;
   }, []);
 
-  const ensureGyroFromNativeOrGenericSensors = useCallback(
-    (ingestFn: (adjBeta: number, adjGamma: number) => void) => {
-      if (typeof window === 'undefined') return () => {};
-      const cleanups: Array<() => void> = [];
+  // --- Arbitraje de una sola fuente de orientación ---
+  // Antes se mezclaban hasta 4 fuentes a la vez (puente IMU Android, `deviceorientation`,
+  // Generic Sensor API y acelerómetro) con convenciones distintas: se pisaban entre sí en cada
+  // frame y el menú y el espiral "palpitaban". Ahora gana siempre la fuente de mayor prioridad
+  // que esté entregando datos; las demás se ignoran.
+  const SOURCE_PRIORITY = { motion: 1, generic: 2, dom: 3, android: 4 } as const;
+  type OrientationSource = keyof typeof SOURCE_PRIORITY;
+  const activeSourceRef = useRef<{ source: OrientationSource | null; lastMs: number }>({
+    source: null,
+    lastMs: 0,
+  });
+  const gyroFiltersRef = useRef({
+    nx: new OneEuroFilter(0.9, 1.1, 1.0),
+    ny: new OneEuroFilter(0.9, 1.1, 1.0),
+  });
+  const lastRawRef = useRef<{ beta: number; gamma: number; jumpCount: number } | null>(null);
 
-      // Respaldo W3C Generic Sensor API (Windows 10/11 tablets 2-en-1, Surface, ChromeOS, Linux IIO, Android Chromium)
-      const SensorCtor =
-        (window as any).RelativeOrientationSensor || (window as any).AbsoluteOrientationSensor;
-      if (typeof SensorCtor === 'function') {
-        try {
-          const sensor = new SensorCtor({ frequency: 60, referenceFrame: 'screen' });
-          const onReading = () => {
-            if (gyroDetectedRef.current && (window as any).__amHasDomOrientation) return;
-            const q = sensor.quaternion;
-            if (!q || q.length < 4) return;
-            const [qx, qy, qz, qw] = q;
-            if (![qx, qy, qz, qw].every(Number.isFinite)) return;
-            const upX = 2 * (qx * qz - qw * qy);
-            const upY = 2 * (qy * qz + qw * qx);
-            const upZ = 1 - 2 * (qx * qx + qy * qy);
-            const betaDeg = (Math.atan2(upY, upZ) * 180) / Math.PI;
-            const gammaDeg = (Math.atan2(-upX, Math.hypot(upY, upZ)) * 180) / Math.PI;
-            ingestFn(betaDeg, gammaDeg);
-          };
-          sensor.addEventListener('reading', onReading);
-          sensor.addEventListener('error', () => {});
-          sensor.start();
-          cleanups.push(() => {
-            try {
-              sensor.removeEventListener('reading', onReading);
-              sensor.stop();
-            } catch {}
-          });
-        } catch {
-          /* Generic Sensor API bloqueada o no disponible en este hardware */
+  const resetGyroState = useCallback(() => {
+    gyroBaseRef.current = null;
+    lastRawRef.current = null;
+    activeSourceRef.current = { source: null, lastMs: 0 };
+    gyroFiltersRef.current.nx.reset();
+    gyroFiltersRef.current.ny.reset();
+    gyroNormRef.current = { nx: 0, ny: 0, rollNorm: 0 };
+  }, []);
+
+  const ingestPhysicalOrientation = useCallback(
+    (source: OrientationSource, adjBeta: number, adjGamma: number) => {
+      if (!Number.isFinite(adjBeta) || !Number.isFinite(adjGamma)) return;
+
+      const now = performance.now();
+      const active = activeSourceRef.current;
+      if (
+        active.source &&
+        active.source !== source &&
+        SOURCE_PRIORITY[source] < SOURCE_PRIORITY[active.source] &&
+        now - active.lastMs < 600
+      ) {
+        return; // una fuente de mayor prioridad está viva
+      }
+      if (active.source !== source) {
+        // Cambio de fuente: recalibrar para no saltar entre convenciones distintas
+        gyroBaseRef.current = null;
+        lastRawRef.current = null;
+      }
+      activeSourceRef.current = { source, lastMs: now };
+
+      if (!gyroDetectedRef.current) {
+        gyroDetectedRef.current = true;
+        setGyroActive(true);
+        setNeedsGyroPermission(false);
+      }
+
+      // Rechazo de saltos bruscos de ±180° (paso por la vertical / gimbal) que hacían girar el menú de golpe
+      const last = lastRawRef.current;
+      if (last) {
+        const jump = Math.max(Math.abs(adjBeta - last.beta), Math.abs(adjGamma - last.gamma));
+        if (jump > 45) {
+          last.jumpCount += 1;
+          if (last.jumpCount < 4) return;
+          gyroBaseRef.current = null; // salto sostenido: nueva postura, recentrar suavemente
+        }
+      }
+      lastRawRef.current = { beta: adjBeta, gamma: adjGamma, jumpCount: 0 };
+
+      if (!gyroBaseRef.current) {
+        gyroBaseRef.current = { beta: adjBeta, gamma: adjGamma };
+      } else {
+        const diffBetaRaw = adjBeta - gyroBaseRef.current.beta;
+        const diffGammaRaw = adjGamma - gyroBaseRef.current.gamma;
+        if (Math.abs(diffBetaRaw) < 40) {
+          gyroBaseRef.current.beta += diffBetaRaw * 0.0012;
+        }
+        if (Math.abs(diffGammaRaw) < 40) {
+          gyroBaseRef.current.gamma += diffGammaRaw * 0.0012;
         }
       }
 
-      // Respaldo de acelerómetro físico (`devicemotion`) para dispositivos móviles/tablets sin chip giroscopio dedicado
-      if ('DeviceMotionEvent' in window) {
-        const isIOS = isGenuineIOSDevice();
-        const handleMotionFallback = (ev: DeviceMotionEvent) => {
-          if ((window as any).__amHasDomOrientation) return;
-          const acc = ev.accelerationIncludingGravity;
-          if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
-          const sign = isIOS ? -1 : 1;
-          const rawX = acc.x * sign;
-          const rawY = acc.y * sign;
-          const rawZ = acc.z * sign;
-          const mag = Math.hypot(rawX, rawY, rawZ);
-          if (!Number.isFinite(mag) || mag < 2.5 || mag > 18.0) return;
+      // Zona muerta de ±0.6° para que el temblor de la mano no haga vibrar la UI en reposo
+      const dead = (d: number) => (Math.abs(d) < 0.6 ? 0 : d - Math.sign(d) * 0.6);
+      const relGamma = dead(adjGamma - gyroBaseRef.current.gamma) / 28;
+      const relBeta = dead(adjBeta - gyroBaseRef.current.beta) / 25;
 
-          const orientAngle = getScreenOrientationAngle();
-          let sx = rawX;
-          let sy = rawY;
-          if (orientAngle === 90) {
-            sx = -rawY;
-            sy = rawX;
-          } else if (orientAngle === -90 || orientAngle === 270) {
-            sx = rawY;
-            sy = -rawX;
-          } else if (orientAngle === 180) {
-            sx = -rawX;
-            sy = -rawY;
-          }
-          const betaDeg = (Math.atan2(sy, rawZ) * 180) / Math.PI;
-          const gammaDeg = (Math.atan2(-sx, Math.hypot(sy, rawZ)) * 180) / Math.PI;
-          ingestFn(betaDeg, gammaDeg);
-        };
-        const timer = window.setTimeout(() => {
-          if (!(window as any).__amHasDomOrientation) {
-            window.addEventListener('devicemotion', handleMotionFallback, true);
-            cleanups.push(() => window.removeEventListener('devicemotion', handleMotionFallback, true));
-          }
-        }, 650);
-        cleanups.push(() => window.clearTimeout(timer));
-      }
+      const tSec = now * 0.001;
+      const fx = gyroFiltersRef.current.nx.filter(-relGamma, tSec);
+      const fy = gyroFiltersRef.current.ny.filter(-relBeta, tSec);
 
-      return () => {
-        cleanups.forEach((fn) => fn());
+      // Contrarrotación 3D: inclinar el borde derecho hacia atrás -> rotateY < 0 y yaw < 0;
+      // inclinar el borde superior hacia atrás -> rotateX < 0 y pitch < 0.
+      gyroNormRef.current = {
+        nx: softLimit(fx, 1.15, 1.0),
+        ny: softLimit(fy, 1.15, 1.0),
+        rollNorm: softLimit(fx * 0.32, 0.6, 1.0),
       };
     },
     []
   );
 
-  const ingestPhysicalOrientation = useCallback((adjBeta: number, adjGamma: number) => {
-    if (!Number.isFinite(adjBeta) || !Number.isFinite(adjGamma)) return;
-
-    if (!gyroDetectedRef.current) {
-      gyroDetectedRef.current = true;
-      setGyroActive(true);
-      setNeedsGyroPermission(false);
-    }
-
-    if (!gyroBaseRef.current) {
-      gyroBaseRef.current = { beta: adjBeta, gamma: adjGamma };
-    } else {
-      const diffBetaRaw = adjBeta - gyroBaseRef.current.beta;
-      const diffGammaRaw = adjGamma - gyroBaseRef.current.gamma;
-      if (Math.abs(diffBetaRaw) < 40) {
-        gyroBaseRef.current.beta += diffBetaRaw * 0.0012;
-      }
-      if (Math.abs(diffGammaRaw) < 40) {
-        gyroBaseRef.current.gamma += diffGammaRaw * 0.0012;
-      }
-    }
-
-    const relGamma = (adjGamma - gyroBaseRef.current.gamma) / 28;
-    const relBeta = (adjBeta - gyroBaseRef.current.beta) / 25;
-
-    // Estabilización mundial del giroscopio físico:
-    // inclinar borde derecho hacia atrás (+relGamma) -> -relGamma -> rotateY < 0 y yaw < 0 (contrarrotación 3D);
-    // inclinar borde superior hacia atrás (-relBeta) -> +relBeta en ny -> rotateX < 0 y pitch < 0 (contrarrotación 3D).
-    gyroNormRef.current = {
-      nx: softLimit(-relGamma, 1.15, 1.08),
-      ny: softLimit(-relBeta, 1.15, 1.08),
-      rollNorm: softLimit(-relGamma * 0.32, 0.6, 1.0),
-    };
+  const detachOrientationListener = useCallback(() => {
+    (surfaceRef as any).__cleanupOrientation?.();
+    (surfaceRef as any).__cleanupOrientation = undefined;
+    gyroListenerAttachedRef.current = false;
   }, []);
 
   const attachOrientationListener = useCallback(() => {
     if (typeof window === 'undefined') return;
     if (gyroListenerAttachedRef.current) return;
+    const cleanups: Array<() => void> = [];
 
+    // 1) `deviceorientation` (iOS, Android Chrome/WebView, tablets)
     const handleOrientation = (e: DeviceOrientationEvent) => {
       if (
         e.beta === null ||
@@ -382,8 +391,6 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
       ) {
         return;
       }
-
-      (window as any).__amHasDomOrientation = true;
       const orientAngle = getScreenOrientationAngle();
       let adjBeta = e.beta;
       let adjGamma = e.gamma;
@@ -397,24 +404,85 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
         adjBeta = -e.beta;
         adjGamma = -e.gamma;
       }
-
-      ingestPhysicalOrientation(adjBeta, adjGamma);
+      ingestPhysicalOrientation('dom', adjBeta, adjGamma);
     };
-
     if ('DeviceOrientationEvent' in window) {
       window.addEventListener('deviceorientation', handleOrientation, true);
+      cleanups.push(() => window.removeEventListener('deviceorientation', handleOrientation, true));
     }
-    const cleanupFallbacks = ensureGyroFromNativeOrGenericSensors(ingestPhysicalOrientation);
-    gyroListenerAttachedRef.current = true;
 
-    (surfaceRef as any).__cleanupOrientation = () => {
-      if ('DeviceOrientationEvent' in window) {
-        window.removeEventListener('deviceorientation', handleOrientation, true);
+    // 2) W3C Generic Sensor API (Windows 2-en-1, Surface, ChromeOS, Linux IIO)
+    const SensorCtor =
+      (window as any).RelativeOrientationSensor || (window as any).AbsoluteOrientationSensor;
+    if (typeof SensorCtor === 'function') {
+      try {
+        const sensor = new SensorCtor({ frequency: 60, referenceFrame: 'screen' });
+        const onReading = () => {
+          const q = sensor.quaternion;
+          if (!q || q.length < 4) return;
+          const [qx, qy, qz, qw] = q;
+          if (![qx, qy, qz, qw].every(Number.isFinite)) return;
+          const upX = 2 * (qx * qz - qw * qy);
+          const upY = 2 * (qy * qz + qw * qx);
+          const upZ = 1 - 2 * (qx * qx + qy * qy);
+          const betaDeg = (Math.atan2(upY, upZ) * 180) / Math.PI;
+          const gammaDeg = (Math.atan2(-upX, Math.hypot(upY, upZ)) * 180) / Math.PI;
+          ingestPhysicalOrientation('generic', betaDeg, gammaDeg);
+        };
+        sensor.addEventListener('reading', onReading);
+        sensor.addEventListener('error', () => {});
+        sensor.start();
+        cleanups.push(() => {
+          try {
+            sensor.removeEventListener('reading', onReading);
+            sensor.stop();
+          } catch {
+            /* ignore */
+          }
+        });
+      } catch {
+        /* Generic Sensor API bloqueada o no disponible */
       }
-      cleanupFallbacks();
-      gyroListenerAttachedRef.current = false;
+    }
+
+    // 3) Acelerómetro (`devicemotion`) solo como último recurso, sin chip de orientación
+    if ('DeviceMotionEvent' in window) {
+      const isIOS = isGenuineIOSDevice();
+      const handleMotionFallback = (ev: DeviceMotionEvent) => {
+        const acc = ev.accelerationIncludingGravity;
+        if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+        const sign = isIOS ? -1 : 1;
+        const rawX = acc.x * sign;
+        const rawY = acc.y * sign;
+        const rawZ = acc.z * sign;
+        const mag = Math.hypot(rawX, rawY, rawZ);
+        if (!Number.isFinite(mag) || mag < 2.5 || mag > 18.0) return;
+        const orientAngle = getScreenOrientationAngle();
+        let sx = rawX;
+        let sy = rawY;
+        if (orientAngle === 90) {
+          sx = -rawY;
+          sy = rawX;
+        } else if (orientAngle === -90 || orientAngle === 270) {
+          sx = rawY;
+          sy = -rawX;
+        } else if (orientAngle === 180) {
+          sx = -rawX;
+          sy = -rawY;
+        }
+        const betaDeg = (Math.atan2(sy, rawZ) * 180) / Math.PI;
+        const gammaDeg = (Math.atan2(-sx, Math.hypot(sy, rawZ)) * 180) / Math.PI;
+        ingestPhysicalOrientation('motion', betaDeg, gammaDeg);
+      };
+      window.addEventListener('devicemotion', handleMotionFallback, true);
+      cleanups.push(() => window.removeEventListener('devicemotion', handleMotionFallback, true));
+    }
+
+    gyroListenerAttachedRef.current = true;
+    (surfaceRef as any).__cleanupOrientation = () => {
+      cleanups.forEach((fn) => fn());
     };
-  }, [ensureGyroFromNativeOrGenericSensors, ingestPhysicalOrientation]);
+  }, [ingestPhysicalOrientation]);
 
   const requestGyroPermission = useCallback(async (): Promise<boolean> => {
     if (typeof window === 'undefined') return false;
@@ -471,17 +539,10 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
     };
   }, []);
 
-  // Bucle 60/120fps
+  // Detección de soporte (una sola vez). No se adjunta ningún sensor aquí: los sensores solo
+  // se encienden cuando el usuario elige un modo de giroscopio en el menú.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-
-    const mql = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    reducedMotionRef.current = Boolean(mql?.matches);
-    const onMqlChange = (ev: MediaQueryListEvent) => {
-      reducedMotionRef.current = ev.matches;
-    };
-    mql?.addEventListener?.('change', onMqlChange);
-
     const androidBridge = (window as any).AndroidSpatialSensors;
     const hasAndroidImu = Boolean(androidBridge?.isAvailable?.());
     const hasGenericSensor =
@@ -493,19 +554,72 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
       hasAndroidImu ||
       hasGenericSensor;
     setGyroSupported(hasOrientation);
-
-    if (hasOrientation) {
-      const reqFn = (window.DeviceOrientationEvent as any)?.requestPermission;
-      // Solo pedir permiso iOS en hardware iOS/iPadOS real (evita falso positivo del polyfill WebXR `iwer` en Mac/PC)
-      if (isGenuineIOSDevice() && typeof reqFn === 'function') {
-        setNeedsGyroPermission(true);
-      } else if (autoGyro) {
-        attachOrientationListener();
-      }
+    const reqFn = (window.DeviceOrientationEvent as any)?.requestPermission;
+    if (hasOrientation && isGenuineIOSDevice() && typeof reqFn === 'function') {
+      setNeedsGyroPermission(true);
     }
+  }, []);
+
+  // Sensores de orientación encendidos SOLO en modos 'ui' / 'full3d'. En 'off' y 'camera' se apagan.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const wantsGyro = autoGyro && (gyroMode === 'ui' || gyroMode === 'full3d');
+    if (!wantsGyro) {
+      detachOrientationListener();
+      resetGyroState();
+      gyroDetectedRef.current = false;
+      setGyroActive(false);
+      return;
+    }
+    const reqFn = (window.DeviceOrientationEvent as any)?.requestPermission;
+    const needsIOSPermission = isGenuineIOSDevice() && typeof reqFn === 'function';
+    if (!needsIOSPermission || !needsGyroPermission) {
+      // En iOS el permiso ya concedido se recuerda; en el resto no hace falta permiso.
+      attachOrientationListener();
+    }
+    return () => {
+      detachOrientationListener();
+    };
+  }, [
+    attachOrientationListener,
+    autoGyro,
+    detachOrientationListener,
+    gyroMode,
+    needsGyroPermission,
+    resetGyroState,
+  ]);
+
+  // Sincronizar todas las superficies (menú, Info, Auth) con el modo elegido en el menú principal
+  useEffect(() => {
+    if (enableGlobalSpatial || typeof window === 'undefined') return;
+    const onMode = (ev: Event) => {
+      const next = (ev as CustomEvent<GyroSpatialMode>).detail;
+      setGyroModeState(next === 'off' ? 'off' : 'ui');
+    };
+    window.addEventListener(GYRO_MODE_EVENT, onMode as EventListener);
+    return () => window.removeEventListener(GYRO_MODE_EVENT, onMode as EventListener);
+  }, [enableGlobalSpatial]);
+
+  // Bucle 60/120fps
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const mql = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    reducedMotionRef.current = Boolean(mql?.matches);
+    const onMqlChange = (ev: MediaQueryListEvent) => {
+      reducedMotionRef.current = ev.matches;
+    };
+    mql?.addEventListener?.('change', onMqlChange);
+
+    let isCoarse = isCoarseOrNarrowDevice();
+    const onResize = () => {
+      isCoarse = isCoarseOrNarrowDevice();
+    };
+    window.addEventListener('resize', onResize, { passive: true });
 
     const handleGlobalPointer = (ev: PointerEvent) => {
       if (!enableGlobalSpatial || ev.pointerType === 'touch') return;
+      if (modeRef.current === 'off') return;
       const w = Math.max(1, window.innerWidth);
       const h = Math.max(1, window.innerHeight);
       pointerNormRef.current = {
@@ -520,17 +634,41 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
 
     let rafId = 0;
     let prevTimeMs = performance.now();
-    let lastCssCommit = {
+    let lastVarWriteMs = 0;
+    let lastCss = {
       rx: 999,
       ry: 999,
+      rz: 999,
       tx: 999,
       ty: 999,
       lx: 999,
       ly: 999,
-      hadTransform: false,
+      transformOn: false,
+      neutralWritten: false,
     };
+    // Mientras el usuario toca el menú se congela la pose actual (antes se encogía al 25% y
+    // rebotaba al soltar, lo que se veía como un latido del menú en cada toque).
+    const heldTargets = { nx: 0, ny: 0, rz: 0 };
 
     const rootEl = document.documentElement;
+
+    const writeNeutralVars = (el: HTMLDivElement | null) => {
+      if (enableGlobalSpatial) {
+        rootEl.style.setProperty('--crystal-lx', '38%');
+        rootEl.style.setProperty('--crystal-ly', '22%');
+        rootEl.style.setProperty('--crystal-angle', '135deg');
+        rootEl.style.setProperty('--crystal-nx', '0');
+        rootEl.style.setProperty('--crystal-ny', '0');
+        rootEl.style.setProperty('--crystal-rx-deg', '0deg');
+        rootEl.style.setProperty('--crystal-ry-deg', '0deg');
+      }
+      if (el) {
+        el.style.setProperty('--glare-tx', '0px');
+        el.style.setProperty('--glare-ty', '0px');
+        if (el.style.transform) el.style.transform = '';
+        if (el.style.willChange) el.style.willChange = '';
+      }
+    };
 
     const tick = (nowMs: number) => {
       const dtSec = clamp((nowMs - prevTimeMs) * 0.001, 1 / 240, 0.05);
@@ -566,59 +704,55 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
             const headPitchRad = (cf.relPitchDeg * Math.PI) / 180;
             const headRollRad = (cf.relRollDeg * Math.PI) / 180;
 
-            const screenNx = softLimit(
-              (cf.relXM / 0.25) + headYawRad * 0.38,
-              1.12,
-              intensity
-            );
-            const screenNy = softLimit(
-              (-cf.relYM / 0.21) - headPitchRad * 0.38,
-              1.12,
-              intensity
-            );
+            const screenNx = softLimit(cf.relXM / 0.25 + headYawRad * 0.38, 1.12, intensity);
+            const screenNy = softLimit(-cf.relYM / 0.21 - headPitchRad * 0.38, 1.12, intensity);
             const posAngleY = Math.atan2(cf.relXM, Math.max(0.25, cf.zM));
             const posAngleDown = Math.atan2(-cf.relYM, Math.max(0.25, cf.zM));
 
-            // Perspectiva orbital LookAt coherente con ventana Kooima off-axis:
-            // ojo a la derecha (+X) -> yaw negativo para que el túnel profundo siga hacia +X;
-            // ojo arriba (screenNy < 0) -> pitch negativo para que el túnel profundo siga hacia -Y (arriba).
+            // Perspectiva orbital LookAt coherente con la ventana Kooima off-axis
             targetSceneYaw = softLimit(-(posAngleY * 0.26 + headYawRad * 0.16), 0.28, intensity);
-            targetScenePitch = softLimit((posAngleDown * 0.26 - headPitchRad * 0.16), 0.26, intensity);
+            targetScenePitch = softLimit(posAngleDown * 0.26 - headPitchRad * 0.16, 0.26, intensity);
             targetSceneRoll = softLimit(-headRollRad * 0.28, 0.2, intensity);
 
-            targetViewX = clamp((cf.relXM / 0.30) * intensity, -1.35, 1.35);
-            targetViewY = clamp((-cf.relYM / 0.25) * intensity, -1.35, 1.35); // +abajo, -arriba
+            targetViewX = clamp((cf.relXM / 0.3) * intensity, -1.35, 1.35);
+            targetViewY = clamp((-cf.relYM / 0.25) * intensity, -1.35, 1.35);
             targetViewZ = clamp(cf.zM / 0.58, 0.62, 1.65);
 
             targetNx = screenNx;
             targetNy = screenNy;
             targetRz = softLimit(-headRollRad * 0.45, 0.45, intensity);
           }
+          // Si se pierde el rostro, la escena vuelve suavemente al centro (sin saltos).
         } else {
-          // Puente IMU Nativo Android de alta frecuencia (sin latencia ni throttling de WebView)
+          // Puente IMU nativo Android (prioridad máxima; desplaza a `deviceorientation`)
           const androidImu = (window as any).AndroidSpatialSensors;
-          if (androidImu && typeof androidImu.isActive === 'function' && androidImu.isActive()) {
-            ingestPhysicalOrientation(Number(androidImu.getBeta()), Number(androidImu.getGamma()));
+          if (
+            autoGyro &&
+            androidImu &&
+            typeof androidImu.isActive === 'function' &&
+            androidImu.isActive()
+          ) {
+            ingestPhysicalOrientation(
+              'android',
+              Number(androidImu.getBeta()),
+              Number(androidImu.getGamma())
+            );
           }
-          const useGyro = gyroDetectedRef.current;
+          const useGyro =
+            gyroDetectedRef.current && nowMs - activeSourceRef.current.lastMs < 1500;
           const gn = gyroNormRef.current;
           const pn = pointerNormRef.current;
           const pointerWeight = useGyro ? 0.35 : 1.0;
 
-          // pn.nx > 0 = derecha, pn.ny > 0 = abajo (coincide con screenNx, screenNy)
           const rawNx = (useGyro ? gn.nx : 0) + pn.nx * pointerWeight;
           const rawNy = (useGyro ? gn.ny : 0) + pn.ny * pointerWeight;
 
           targetNx = softLimit(rawNx, 1.1, intensity);
           targetNy = softLimit(rawNy, 1.1, intensity);
-          targetRz = softLimit(
-            (useGyro ? gn.rollNorm : -pn.nx * pn.ny * 0.18) * intensity,
-            0.5,
-            1.0
-          );
+          targetRz = softLimit((useGyro ? gn.rollNorm : -pn.nx * pn.ny * 0.18) * intensity, 0.5, 1.0);
 
           if (mode === 'full3d') {
-            // Perspectiva híbrida LookAt + off-axis: el fondo del vórtice sigue el ángulo del espectador
+            // Perspectiva híbrida LookAt + off-axis: el fondo del vórtice sigue al espectador
             targetSceneYaw = -targetNx * 0.22;
             targetScenePitch = targetNy * 0.22;
             targetSceneRoll = targetRz * 0.16;
@@ -626,13 +760,32 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
         }
       }
 
-      const uiDamp = pausedRef.current ? 0.25 : 1.0;
+      if (pausedRef.current && !disabled) {
+        targetNx = heldTargets.nx;
+        targetNy = heldTargets.ny;
+        targetRz = heldTargets.rz;
+      } else {
+        heldTargets.nx = targetNx;
+        heldTargets.ny = targetNy;
+        heldTargets.rz = targetRz;
+      }
 
       const sp = springsRef.current;
-      const curNx = sp.nx.step(targetNx * uiDamp, dtSec);
-      const curNy = sp.ny.step(targetNy * uiDamp, dtSec);
-      const curRz = sp.rz.step(targetRz * uiDamp, dtSec);
-
+      if (disabled) {
+        // Modo apagado: todo queda clavado en el centro inmediatamente (sin derivas residuales).
+        sp.nx.snap(0);
+        sp.ny.snap(0);
+        sp.rz.snap(0);
+        sp.scenePitch.snap(0);
+        sp.sceneYaw.snap(0);
+        sp.sceneRoll.snap(0);
+        sp.viewX.snap(0);
+        sp.viewY.snap(0);
+        sp.viewZ.snap(1);
+      }
+      const curNx = sp.nx.step(targetNx, dtSec);
+      const curNy = sp.ny.step(targetNy, dtSec);
+      const curRz = sp.rz.step(targetRz, dtSec);
       const curScenePitch = sp.scenePitch.step(targetScenePitch, dtSec);
       const curSceneYaw = sp.sceneYaw.step(targetSceneYaw, dtSec);
       const curSceneRoll = sp.sceneRoll.step(targetSceneRoll, dtSec);
@@ -640,44 +793,42 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
       const curViewY = sp.viewY.step(targetViewY, dtSec);
       const curViewZ = sp.viewZ.step(targetViewZ, dtSec);
 
-      // Ventana UI flotando en primer plano (+Z frente al vórtice profundo):
-      // al mirar desde la derecha (curNx > 0), el plano frontal hace paralaje hacia la izquierda (-tx) y muestra el ángulo natural de perspectiva.
+      // Ventana del menú flotando en primer plano (+Z frente al vórtice profundo)
       const baseDeg = maxDegRef.current;
       const baseTx = maxTranslateRef.current;
-      const uiRxDeg = softLimit(curNy * baseDeg, baseDeg * 1.18);
-      const uiRyDeg = softLimit(-curNx * baseDeg, baseDeg * 1.18);
-      const uiRzDeg = softLimit(curRz * 0.35, 0.65);
-      const uiTxPx = softLimit(-curNx * baseTx, baseTx * 1.18);
-      const uiTyPx = softLimit(-curNy * baseTx, baseTx * 1.18);
+      const uiRxDeg = disabled ? 0 : softLimit(curNy * baseDeg, baseDeg * 1.18);
+      const uiRyDeg = disabled ? 0 : softLimit(-curNx * baseDeg, baseDeg * 1.18);
+      const uiRzDeg = disabled ? 0 : softLimit(curRz * 0.35, 0.65);
+      const uiTxPx = disabled ? 0 : softLimit(-curNx * baseTx, baseTx * 1.18);
+      const uiTyPx = disabled ? 0 : softLimit(-curNy * baseTx, baseTx * 1.18);
 
-      // Relieve local sutil para botones y tarjetas elevadas en primer plano
       const elemRxDeg = softLimit(curNy * 2.35, 2.8);
       const elemRyDeg = softLimit(-curNx * 2.35, 2.8);
 
-      // Reflejo especular cristalino natural en los bordes
       const lightX = clamp(50 + curNx * 34, 10, 90);
       const lightY = clamp(35 + curNy * 30, 8, 88);
       const lightAngleDeg =
         (Math.atan2(lightY - 50, lightX - 50) * (180 / Math.PI) + 135 + 360) % 360;
 
+      const is3DScene = !disabled && (mode === 'full3d' || mode === 'camera');
       const cf = cameraFrameRef.current;
       spatialStateRef.current = {
-        mode,
+        mode: disabled ? 'off' : mode,
         intensity,
         uiRotateXDeg: uiRxDeg,
         uiRotateYDeg: uiRyDeg,
         uiRotateZDeg: uiRzDeg,
         uiTranslateXPx: uiTxPx,
         uiTranslateYPx: uiTyPx,
-        normX: curNx,
-        normY: curNy,
-        scenePitchRad: mode === 'full3d' || mode === 'camera' ? curScenePitch : 0,
-        sceneYawRad: mode === 'full3d' || mode === 'camera' ? curSceneYaw : 0,
-        sceneRollRad: mode === 'full3d' || mode === 'camera' ? curSceneRoll : 0,
-        viewerOffsetX: mode === 'camera' ? curViewX : 0,
-        viewerOffsetY: mode === 'camera' ? curViewY : 0,
-        viewerDepthRatio: mode === 'camera' ? curViewZ : 1.0,
-        cameraActive: mode === 'camera',
+        normX: disabled ? 0 : curNx,
+        normY: disabled ? 0 : curNy,
+        scenePitchRad: is3DScene ? curScenePitch : 0,
+        sceneYawRad: is3DScene ? curSceneYaw : 0,
+        sceneRollRad: is3DScene ? curSceneRoll : 0,
+        viewerOffsetX: !disabled && mode === 'camera' ? curViewX : 0,
+        viewerOffsetY: !disabled && mode === 'camera' ? curViewY : 0,
+        viewerDepthRatio: !disabled && mode === 'camera' ? curViewZ : 1.0,
+        cameraActive: !disabled && mode === 'camera',
         cameraFound: cf.found,
         cameraPersonOnly: cf.personOnly,
         cameraBackend: cf.backend,
@@ -692,54 +843,67 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
         cameraViewAngleYDeg: cf.viewAngleYDeg,
       };
 
-      const shouldTransform =
-        !disabled &&
-        (Math.abs(uiRxDeg) > 0.015 ||
-          Math.abs(uiRyDeg) > 0.015 ||
-          Math.abs(uiTxPx) > 0.04 ||
-          Math.abs(uiTyPx) > 0.04);
+      if (disabled) {
+        if (!lastCss.neutralWritten) {
+          writeNeutralVars(el);
+          lastCss = { ...lastCss, transformOn: false, neutralWritten: true, rx: 999 };
+        }
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastCss.neutralWritten = false;
 
-      const changedEnough =
-        shouldTransform !== lastCssCommit.hadTransform ||
-        Math.abs(uiRxDeg - lastCssCommit.rx) > 0.012 ||
-        Math.abs(uiRyDeg - lastCssCommit.ry) > 0.012 ||
-        Math.abs(uiTxPx - lastCssCommit.tx) > 0.03 ||
-        Math.abs(uiTyPx - lastCssCommit.ty) > 0.03 ||
-        Math.abs(lightX - lastCssCommit.lx) > 0.12 ||
-        Math.abs(lightY - lastCssCommit.ly) > 0.12;
-
-      if (changedEnough) {
-        lastCssCommit = {
-          rx: uiRxDeg,
-          ry: uiRyDeg,
-          tx: uiTxPx,
-          ty: uiTyPx,
-          lx: lightX,
-          ly: lightY,
-          hadTransform: shouldTransform,
-        };
-
+      // En táctiles las variables CSS se escriben a ~30 Hz (menos recálculo de estilos);
+      // la transformación de la ventana (solo compositor) sigue a la frecuencia de pantalla.
+      const varIntervalMs = isCoarse ? 33 : 0;
+      const varsChanged =
+        Math.abs(lightX - lastCss.lx) > 0.25 || Math.abs(lightY - lastCss.ly) > 0.25;
+      if (varsChanged && nowMs - lastVarWriteMs >= varIntervalMs) {
+        lastVarWriteMs = nowMs;
+        lastCss.lx = lightX;
+        lastCss.ly = lightY;
         if (enableGlobalSpatial) {
           rootEl.style.setProperty('--crystal-lx', `${lightX.toFixed(1)}%`);
           rootEl.style.setProperty('--crystal-ly', `${lightY.toFixed(1)}%`);
-          rootEl.style.setProperty('--crystal-angle', `${lightAngleDeg.toFixed(1)}deg`);
+          rootEl.style.setProperty('--crystal-angle', `${lightAngleDeg.toFixed(0)}deg`);
           rootEl.style.setProperty('--crystal-nx', curNx.toFixed(3));
           rootEl.style.setProperty('--crystal-ny', curNy.toFixed(3));
           rootEl.style.setProperty('--crystal-rx-deg', `${elemRxDeg.toFixed(2)}deg`);
           rootEl.style.setProperty('--crystal-ry-deg', `${elemRyDeg.toFixed(2)}deg`);
         }
-
         if (el) {
-          const glareTx = ((lightX - 50) * 0.65).toFixed(1);
-          const glareTy = ((lightY - 35) * 0.65).toFixed(1);
-          el.style.setProperty('--glare-tx', `${glareTx}px`);
-          el.style.setProperty('--glare-ty', `${glareTy}px`);
+          el.style.setProperty('--glare-tx', `${((lightX - 50) * 0.65).toFixed(1)}px`);
+          el.style.setProperty('--glare-ty', `${((lightY - 35) * 0.65).toFixed(1)}px`);
+        }
+      }
 
-          if (shouldTransform) {
-            el.style.transform = `perspective(1550px) translate3d(${uiTxPx.toFixed(2)}px, ${uiTyPx.toFixed(2)}px, 0) rotateX(${uiRxDeg.toFixed(3)}deg) rotateY(${uiRyDeg.toFixed(3)}deg) rotateZ(${uiRzDeg.toFixed(3)}deg)`;
-          } else if (el.style.transform) {
-            el.style.transform = '';
+      if (el) {
+        // Capa de composición ESTABLE mientras el modo está activo: la transformación nunca se
+        // quita/pone alrededor de un umbral (eso creaba y destruía la capa GPU y hacía parpadear
+        // el menú). En táctiles solo se desplaza (2D) para no rasterizar el menú en 3D.
+        const rx = isCoarse ? 0 : uiRxDeg;
+        const ry = isCoarse ? 0 : uiRyDeg;
+        const rz = isCoarse ? 0 : uiRzDeg;
+        if (
+          !lastCss.transformOn ||
+          Math.abs(rx - lastCss.rx) > 0.01 ||
+          Math.abs(ry - lastCss.ry) > 0.01 ||
+          Math.abs(rz - lastCss.rz) > 0.01 ||
+          Math.abs(uiTxPx - lastCss.tx) > 0.03 ||
+          Math.abs(uiTyPx - lastCss.ty) > 0.03
+        ) {
+          lastCss.rx = rx;
+          lastCss.ry = ry;
+          lastCss.rz = rz;
+          lastCss.tx = uiTxPx;
+          lastCss.ty = uiTyPx;
+          if (!lastCss.transformOn) {
+            el.style.willChange = 'transform';
+            lastCss.transformOn = true;
           }
+          el.style.transform = isCoarse
+            ? `translate3d(${uiTxPx.toFixed(2)}px, ${uiTyPx.toFixed(2)}px, 0)`
+            : `perspective(1550px) translate3d(${uiTxPx.toFixed(2)}px, ${uiTyPx.toFixed(2)}px, 0) rotateX(${rx.toFixed(3)}deg) rotateY(${ry.toFixed(3)}deg) rotateZ(${rz.toFixed(3)}deg)`;
         }
       }
 
@@ -753,14 +917,15 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
       if (enableGlobalSpatial) {
         window.removeEventListener('pointermove', handleGlobalPointer);
       }
+      window.removeEventListener('resize', onResize);
       mql?.removeEventListener?.('change', onMqlChange);
-      (surfaceRef as any).__cleanupOrientation?.();
     };
-  }, [attachOrientationListener, autoGyro, enableGlobalSpatial, ingestPhysicalOrientation]);
+  }, [autoGyro, enableGlobalSpatial, ingestPhysicalOrientation]);
 
   const setGyroMode = useCallback(
     async (nextMode: GyroSpatialMode): Promise<boolean> => {
-      gyroBaseRef.current = null;
+      resetGyroState();
+      pointerNormRef.current = { nx: 0, ny: 0 };
       setGyroModeState(nextMode);
 
       if (enableGlobalSpatial && typeof window !== 'undefined') {
@@ -769,6 +934,7 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
         } catch {
           /* ignore */
         }
+        window.dispatchEvent(new CustomEvent(GYRO_MODE_EVENT, { detail: nextMode }));
       }
 
       // ACTIVACIÓN INMEDIATA EN EL GESTO DE CLIC DEL USUARIO:
@@ -785,7 +951,7 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
 
       return true;
     },
-    [enableGlobalSpatial, ensureTracker, needsGyroPermission, requestGyroPermission]
+    [enableGlobalSpatial, ensureTracker, needsGyroPermission, requestGyroPermission, resetGyroState]
   );
 
   const retryCamera = useCallback(async (): Promise<boolean> => {
@@ -811,25 +977,30 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
   );
 
   const recalibrateGyro = useCallback(() => {
-    gyroBaseRef.current = null;
+    resetGyroState();
     pointerNormRef.current = { nx: 0, ny: 0 };
     trackerRef.current?.recalibrateCenter();
-  }, []);
+  }, [resetGyroState]);
 
   const toggleTilt = useCallback(() => {
     setGyroModeState((prev) => {
       const next: GyroSpatialMode = prev === 'off' ? 'ui' : 'off';
-      if (next !== 'off') gyroBaseRef.current = null;
       if (enableGlobalSpatial && typeof window !== 'undefined') {
         try {
           window.localStorage.setItem(STORAGE_MODE_KEY, next);
         } catch {
           /* ignore */
         }
+        window.setTimeout(
+          () => window.dispatchEvent(new CustomEvent(GYRO_MODE_EVENT, { detail: next })),
+          0
+        );
       }
       return next;
     });
-  }, [enableGlobalSpatial]);
+    resetGyroState();
+    pointerNormRef.current = { nx: 0, ny: 0 };
+  }, [enableGlobalSpatial, resetGyroState]);
 
   const setInteractionPaused = useCallback((paused: boolean) => {
     pausedRef.current = paused;

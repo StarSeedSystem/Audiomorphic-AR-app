@@ -42,8 +42,11 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = ({
     if (!ctx) return;
 
     const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (canvas.width === w && canvas.height === h) return; // sin cambio real: no borrar el fondo
+      canvas.width = w;
+      canvas.height = h;
     };
 
     let lastStaticKey = '';

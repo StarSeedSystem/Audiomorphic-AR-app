@@ -69,9 +69,9 @@ export interface HardwarePermissionsState {
   fullscreen: boolean;  // Fullscreen API available
 }
 
-export const CURRENT_APP_VERSION = '1.6.0';
-export const CURRENT_BUILD_DATE = '2026-12-18';
-export const CURRENT_NATIVE_CONTAINER = '1.6.0';
+export const CURRENT_APP_VERSION = '1.6.1';
+export const CURRENT_BUILD_DATE = '2026-12-19';
+export const CURRENT_NATIVE_CONTAINER = '1.6.1';
 
 const GITHUB_REPO_URL = 'https://github.com/StarSeedSystem/Audiomorphic-AR-app';
 const GOOGLE_DRIVE_MIRROR = 'https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing';
@@ -120,6 +120,19 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
 };
 
 export const CHANGELOG_HISTORY: VersionChangelog[] = [
+  {
+    version: '1.6.1',
+    date: '2026-12-19',
+    type: 'native_required',
+    title: 'Estabilidad total en todos los dispositivos: giroscopio opcional, menú y espirales estables, Campo Holográfico automático',
+    notes: [
+      'Los modos de giroscopio y cámara 3D quedan apagados por defecto y se activan desde el menú (Menú 3D, Escena 3D o Cámara 3D).',
+      'Una sola fuente de sensor filtrada a la vez: el menú y las animaciones ya no palpitan, desaparecen ni se mueven de su centro.',
+      'Menú sin capas 3D por botón: estable en Android, iPhone, Windows y Linux, con paralaje 2D suave en pantallas táctiles.',
+      'El espiral hacia el fondo ya no se corta en pantallas verticales y el cambio entre regímenes se funde suavemente, conservando la vibración rítmica de los modos automáticos.',
+      'Campo Holográfico de Frecuencias encendido por defecto en modo automático.',
+    ],
+  },
   {
     version: '1.6.0',
     date: '2026-12-18',
