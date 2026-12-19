@@ -8,6 +8,7 @@ import { EffectComposer, Bloom, Noise, HueSaturation, Vignette, Glitch, Chromati
 import { BlendFunction, GlitchMode } from 'postprocessing';
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { VisualizerParams, DEFAULT_PARAMS, SacredGeometrySettings, SacredGeometryMode, SubscriptionTier } from '../types';
+import { SpatialMotionState } from '../lib/spatialDepthEngine';
 import ControlPanel from './ControlPanel';
 
 const store = createXRStore();
@@ -23,9 +24,10 @@ interface VisualizerVRProps {
   audioDevices?: MediaDeviceInfo[];
   selectedAudioDeviceId?: string;
   onAudioDeviceChange?: (deviceId: string) => void;
+  spatialStateRef?: React.MutableRefObject<SpatialMotionState>;
 }
 
-const useFaceTracker = (enabled: boolean) => {
+const useFaceTracker = (enabled: boolean, spatialStateRef?: React.MutableRefObject<SpatialMotionState>) => {
   const facePositionRef = useRef({ x: 0, y: 0, z: 5 });
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const requestRef = useRef<number>(0);
@@ -38,25 +40,60 @@ const useFaceTracker = (enabled: boolean) => {
       return;
     }
 
+    // Si el motor global Cámara 3D ya está activo, reutilizar su telemetría 6DoF sin abrir un segundo stream de cámara
+    if (spatialStateRef?.current?.mode === 'camera') {
+      let active = true;
+      const syncFromGlobal = () => {
+        if (!active) return;
+        const sp = spatialStateRef.current;
+        if (sp.cameraFound) {
+          facePositionRef.current = {
+            x: sp.cameraXM * 1.8,
+            y: sp.cameraYM * 1.8,
+            z: Math.max(0.35, sp.cameraZM * 1.6),
+          };
+        }
+        requestRef.current = requestAnimationFrame(syncFromGlobal);
+      };
+      requestRef.current = requestAnimationFrame(syncFromGlobal);
+      return () => {
+        active = false;
+        if (requestRef.current) cancelAnimationFrame(requestRef.current);
+      };
+    }
+
     let isMounted = true;
     const init = async () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setHasCamera(false);
-        return;
-      }
       try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
-        );
-        const landmarker = await FaceLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
-            delegate: "GPU"
-          },
-          outputFaceBlendshapes: false,
-          runningMode: "VIDEO",
-          numFaces: 1
-        });
+        let vision: any = null;
+        for (const wasmPath of ['./mediapipe/wasm', '/mediapipe/wasm', 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.33/wasm']) {
+          try {
+            vision = await FilesetResolver.forVisionTasks(wasmPath);
+            if (vision) break;
+          } catch {}
+        }
+        if (!vision) throw new Error('MediaPipe WASM unavailable');
+
+        let landmarker: FaceLandmarker | null = null;
+        for (const modelAssetPath of [
+          './mediapipe/face_landmarker.task',
+          '/mediapipe/face_landmarker.task',
+          'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+        ]) {
+          try {
+            landmarker = await FaceLandmarker.createFromOptions(vision, {
+              baseOptions: {
+                modelAssetPath,
+                delegate: 'GPU',
+              },
+              outputFaceBlendshapes: false,
+              runningMode: 'VIDEO',
+              numFaces: 1,
+            });
+            if (landmarker) break;
+          } catch {}
+        }
+        if (!landmarker) throw new Error('FaceLandmarker model unavailable');
         if (!isMounted) {
           landmarker.close();
           return;
@@ -529,7 +566,7 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
     const positions = positionsRef.current;
     const colors = colorsRef.current;
 
-    const zoom = params.zoom * 10; // Scale up for 3D
+    const zoom = Math.max(0.0001, params.zoom * 10); // Scale up for 3D
     
     // If symmetric, we stretch the depth massively to make it feel truly infinite
     const effectiveDepth = params.vrSymmetric ? params.vrDepth * 10 : params.vrDepth;
@@ -540,8 +577,17 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
     const H = W / aspect;
     const screenDiag = Math.sqrt(W*W + H*H) / 2;
 
-    let tempZReal = 1.0 + (sVol * 0.2);
+    if (dynamicK < 0.9998 && zoom < screenDiag * 0.25) {
+      zReal = ((screenDiag * 1.45) / zoom) * (1.0 + sVol * 0.14);
+      const denomMag = Math.max(0.03, Math.hypot(1 - dynamicK * rotReal, -dynamicK * rotImag));
+      const shiftWorld = (screenDiag * 0.35) / zoom;
+      currentZ0r = Math.max(-1.5, Math.min(1.5, currentZ0r)) * shiftWorld * denomMag;
+      currentZ0i = Math.max(-1.5, Math.min(1.5, currentZ0i)) * shiftWorld * denomMag;
+    }
+
+    let tempZReal = zReal;
     let tempZImag = 0.0;
+    let max_dist = Math.hypot(tempZReal * zoom, 0);
     for (let i = 0; i < params.iter; i++) {
         const zrK = tempZReal * dynamicK;
         const ziK = tempZImag * dynamicK;
@@ -552,11 +598,10 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
             tempZImag = Math.sign(tempZImag) * 1e150;
             break;
         }
+        const stepDist = Math.hypot(tempZReal * zoom, tempZImag * zoom);
+        if (stepDist > max_dist) max_dist = stepDist;
     }
-    const max_px = tempZReal * zoom;
-    const max_py = tempZImag * zoom;
-    const max_dist = Math.sqrt(max_px*max_px + max_py*max_py);
-    const log_max_dist = Math.log1p(max_dist);
+    const log_max_dist = Math.max(0.01, Math.log1p(max_dist));
 
     for (let n = 0; n < params.iter; n++) {
       const zrK = zReal * dynamicK;
@@ -853,7 +898,7 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
 
   return (
     <group>
-      {(params.spiralResonanceModes && params.spiralResonanceModes.length > 0) && (params.sgDrawMode === 'nodes' || params.sgDrawMode === 'both') && !params.arPortalMode ? (
+      {(params.spiralRenderMode === 'dots') || ((params.spiralResonanceModes && params.spiralResonanceModes.length > 0) && (params.sgDrawMode === 'nodes' || params.sgDrawMode === 'both') && !params.arPortalMode) ? (
         <points>
           <bufferGeometry ref={geometryRef}>
             <bufferAttribute
@@ -869,8 +914,26 @@ const Spiral3D = ({ params, getAudioMetrics }: { params: VisualizerParams, getAu
               itemSize={3}
             />
           </bufferGeometry>
-          <pointsMaterial size={params.vrThickness * 0.1} vertexColors transparent opacity={params.trail} sizeAttenuation={true} />
+          <pointsMaterial size={params.vrThickness * 0.13 * (params.spiralSegmentSize || 1.0)} vertexColors transparent opacity={params.trail} sizeAttenuation={true} />
         </points>
+      ) : params.spiralRenderMode === 'dashed' ? (
+        <lineSegments ref={lineRef as any}>
+          <bufferGeometry ref={geometryRef}>
+            <bufferAttribute
+              attach="attributes-position"
+              count={params.iter}
+              array={positionsRef.current}
+              itemSize={3}
+            />
+            <bufferAttribute
+              attach="attributes-color"
+              count={params.iter}
+              array={colorsRef.current}
+              itemSize={3}
+            />
+          </bufferGeometry>
+          <lineBasicMaterial ref={materialRef} vertexColors transparent opacity={params.trail} />
+        </lineSegments>
       ) : (
         <line ref={lineRef as any}>
           <bufferGeometry ref={geometryRef}>
@@ -989,16 +1052,21 @@ const CameraUpdater = ({ distance, isSymmetric, arPortalMode }: { distance: numb
 const DynamicCamera = ({ 
   params, 
   targetGroupRef,
-  facePos 
+  facePos,
+  spatialStateRef
 }: { 
   params: VisualizerParams, 
   targetGroupRef: React.RefObject<THREE.Group>,
-  facePos: React.MutableRefObject<{x: number, y: number, z: number}> 
+  facePos: React.MutableRefObject<{x: number, y: number, z: number}>,
+  spatialStateRef?: React.MutableRefObject<SpatialMotionState>
 }) => {
   const { camera, size } = useThree();
   const isFirstFrame = useRef(true);
   
   useFrame(() => {
+    const sp = spatialStateRef?.current;
+    const spatialActive = Boolean(sp && (sp.mode === 'full3d' || sp.mode === 'camera'));
+
     if (!params.arPortalMode || store.getState().session) {
       if (isFirstFrame.current) {
         isFirstFrame.current = false;
@@ -1006,11 +1074,20 @@ const DynamicCamera = ({
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.fov = 75;
         camera.updateProjectionMatrix();
-        camera.position.x += (0 - camera.position.x) * 0.1;
-        camera.position.y += (0 - camera.position.y) * 0.1;
+        const eyeX = sp && sp.mode === 'camera' ? sp.viewerOffsetX : sp ? sp.normX * 0.65 : 0;
+        const eyeY = sp && sp.mode === 'camera' ? sp.viewerOffsetY : sp ? sp.normY * 0.65 : 0;
+        const targetCamX = spatialActive ? eyeX * 3.5 : 0;
+        const targetCamY = spatialActive ? -eyeY * 3.5 : 0;
+        camera.position.x += (targetCamX - camera.position.x) * 0.12;
+        camera.position.y += (targetCamY - camera.position.y) * 0.12;
         camera.rotation.set(0, 0, 0);
       }
-      if (targetGroupRef.current) {
+      if (targetGroupRef.current && spatialActive && sp) {
+        // Ángulo orbital LookAt suave hacia el observador en Three.js (+Y arriba, +Z hacia cámara)
+        targetGroupRef.current.rotation.x += (-sp.scenePitchRad - targetGroupRef.current.rotation.x) * 0.14;
+        targetGroupRef.current.rotation.y += (sp.sceneYawRad - targetGroupRef.current.rotation.y) * 0.14;
+        targetGroupRef.current.rotation.z += (sp.sceneRollRad - targetGroupRef.current.rotation.z) * 0.14;
+      } else if (targetGroupRef.current && !params.vrMode) {
         targetGroupRef.current.rotation.set(0, 0, 0);
       }
       return;
@@ -1258,11 +1335,11 @@ const AREffects = ({ filter, intensity, getAudioMetrics }: { filter: string, int
   );
 };
 
-const VisualizerVR: React.FC<VisualizerVRProps> = ({ params, getAudioMetrics, setParams, audioActive, toggleAudio, subscriptionTier, onShowSubscription }) => {
+const VisualizerVR: React.FC<VisualizerVRProps> = ({ params, getAudioMetrics, setParams, audioActive, toggleAudio, subscriptionTier, onShowSubscription, spatialStateRef }) => {
   const [hasOrientation, setHasOrientation] = useState(false);
   const [menuVisible, setMenuVisible] = useState(true);
   const spiralGroupRef = useRef<THREE.Group>(null);
-  const facePos = useFaceTracker(params.arPortalMode);
+  const facePos = useFaceTracker(params.arPortalMode, spatialStateRef);
 
   useEffect(() => {
     // Check if device has orientation sensor
@@ -1344,7 +1421,7 @@ const VisualizerVR: React.FC<VisualizerVRProps> = ({ params, getAudioMetrics, se
         <DragRotation active={!params.arPortalMode} targetGroupRef={spiralGroupRef} />
         
         <CameraUpdater distance={params.vrDistance} isSymmetric={params.vrSymmetric} arPortalMode={params.arPortalMode} />
-        <DynamicCamera params={params} targetGroupRef={spiralGroupRef} facePos={facePos} />
+        <DynamicCamera params={params} targetGroupRef={spiralGroupRef} facePos={facePos} spatialStateRef={spatialStateRef} />
         <StereoCamera active={params.vrSplitScreen} />
         
         {(params.arMode || params.arPortalMode) && <AREffects filter={params.arFilter} intensity={params.arIntensity} getAudioMetrics={getAudioMetrics} />}

@@ -3,6 +3,7 @@ ios
 dist-electron
 build
 Instaladores
+instaladores
 *.exe
 *.dmg
 *.apk

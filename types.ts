@@ -1,6 +1,24 @@
 export type SubscriptionTier = 'free' | 'trial' | 'annual' | 'lifetime';
 export type AutoPilotMode = 'drift' | 'harmonic' | 'genesis';
 export type GeometryRegime = 'primary' | 'reciprocal' | 'void';
+export type SpiralRenderMode = 'continuous' | 'dots' | 'dashed';
+export type SpiralDotPattern = 'uniform' | 'golden' | 'harmonicClusters' | 'chordConstellation' | 'cymaticPulse';
+export type SpiralDotShape = 'circle' | 'diamond' | 'star' | 'ring';
+export type OmniFreqSource = 'liveAudio' | 'manualHz';
+export type OmniGeometryMode =
+  | 'autoResonance'
+  | 'holographicGalaxy'
+  | 'harmonicMandala'
+  | 'heterodyneLattice'
+  | 'phyllotaxisCymatic'
+  | 'roseHarmonic';
+export type OmniColorMode =
+  | 'opticalOctave'
+  | 'monochromePearl'
+  | 'harmonicIntervals'
+  | 'starseedHologram'
+  | 'visualizerSync'
+  | 'cymaticAurora';
 export type SacredGeometryMode = 
   | 'goldenSpiral' 
   | 'flowerOfLife' 
@@ -99,6 +117,9 @@ export interface VisualizerParams {
   targetIter?: number;
   targetDistanceZoom?: number;
   targetSpiralThickness?: number;
+  targetSpiralCornerRounding?: number;
+  targetSpiralSegmentSize?: number;
+  targetSpiralSegmentGap?: number;
   targetK?: number;
   targetPsi?: number;
   targetZ0_r?: number;
@@ -120,6 +141,31 @@ export interface VisualizerParams {
   sgGlobalAudioReactivity: number;
   sgGlobalViscosity: number;
   spiralThickness: number;
+  spiralCornerRounding: number;
+  spiralRenderMode: SpiralRenderMode;
+  spiralSegmentSize: number;
+  spiralSegmentGap: number;
+  spiralHarmonicProportions: boolean;
+  spiralDotPattern: SpiralDotPattern;
+  spiralDotShape: SpiralDotShape;
+  spiralRadialTaper: number;
+  spiralHarmonicColorShift: number;
+
+  // Experimental Separate Layer: OmniFrecuencias Holographic Frequency-Point Field
+  omniFieldEnabled: boolean;
+  omniFreqSource: OmniFreqSource;
+  omniBaseFreqHz: number;
+  omniSecondaryFreqHz: number;
+  omniGeometryMode: OmniGeometryMode;
+  omniColorMode: OmniColorMode;
+  omniPointCount: number;
+  omniPointSize: number;
+  omniK: number;
+  omniAngleMultiplier: number;
+  omniDepthSpeed: number;
+  omniSymmetryInfluence: number;
+  omniOpacity: number;
+  omniShowConstellationLines: boolean;
   
   // VR/AR Params
   vrMode: boolean;
@@ -206,10 +252,10 @@ export const DEFAULT_PARAMS: VisualizerParams = {
   autoEmotionSensitivity: 0.5,
   autoStyleFluidity: 0.5,
 
-  autoOffscreenFade: false,
+  autoOffscreenFade: true,
   autoTimeDelayMode: 'smart',
   autoTimeDelay: 2.0,
-  autoParamRegenMode: 'custom',
+  autoParamRegenMode: 'smooth',
   autoParamRegenDelay: 1.0,
   autoParamRegenBuffer: 50,
   autoOptionSaturationAuto: false,
@@ -255,6 +301,30 @@ export const DEFAULT_PARAMS: VisualizerParams = {
   sgGlobalAudioReactivity: 1.0,
   sgGlobalViscosity: 1.0,
   spiralThickness: 1.0,
+  spiralCornerRounding: 0.0,
+  spiralRenderMode: 'continuous',
+  spiralSegmentSize: 1.0,
+  spiralSegmentGap: 1.0,
+  spiralHarmonicProportions: true,
+  spiralDotPattern: 'harmonicClusters',
+  spiralDotShape: 'circle',
+  spiralRadialTaper: 1.0,
+  spiralHarmonicColorShift: 38,
+
+  omniFieldEnabled: false,
+  omniFreqSource: 'liveAudio',
+  omniBaseFreqHz: 432,
+  omniSecondaryFreqHz: 369,
+  omniGeometryMode: 'autoResonance',
+  omniColorMode: 'opticalOctave',
+  omniPointCount: 2800,
+  omniPointSize: 1.25,
+  omniK: 1.0022,
+  omniAngleMultiplier: 1.0,
+  omniDepthSpeed: 0.85,
+  omniSymmetryInfluence: 0.62,
+  omniOpacity: 0.92,
+  omniShowConstellationLines: false,
 
   vrMode: false,
   arMode: false,

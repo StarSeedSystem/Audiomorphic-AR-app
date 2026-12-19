@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Audiomorphic VR</string>
+	<string>Audiomorphic</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -45,5 +45,11 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Audiomorphic utiliza la cámara frontal para calcular la perspectiva espacial 3D del rostro y el modo de Realidad Aumentada localmente en tu dispositivo.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Audiomorphic utiliza el micrófono para analizar las frecuencias y resonancias del sonido en tiempo real.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Audiomorphic utiliza el giroscopio y sensores de movimiento para proyectar la profundidad 3D de la interfaz y la espiral conforme al ángulo de tu dispositivo.</string>
 </dict>
 </plist>

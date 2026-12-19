@@ -62,6 +62,9 @@ const OPTIONAL_TARGET_KEYS = [
   'targetIter',
   'targetDistanceZoom',
   'targetSpiralThickness',
+  'targetSpiralCornerRounding',
+  'targetSpiralSegmentSize',
+  'targetSpiralSegmentGap',
   'targetK',
   'targetPsi',
   'targetZ0_r',
@@ -148,6 +151,83 @@ export function sanitizeVisualizerParams(
   if (cleanGeom) {
     out.geometryData = cleanGeom;
   }
+
+  // Validate spiralRenderMode & clamp relative size/gap bounds & dot creative options
+  if (
+    out.spiralRenderMode !== 'continuous' &&
+    out.spiralRenderMode !== 'dots' &&
+    out.spiralRenderMode !== 'dashed'
+  ) {
+    out.spiralRenderMode = fallbackBase.spiralRenderMode || 'continuous';
+  }
+  out.spiralCornerRounding = Math.max(0.0, Math.min(1.0, safeNumber(out.spiralCornerRounding, 0.0)));
+  out.spiralSegmentSize = Math.max(0.15, Math.min(5.0, safeNumber(out.spiralSegmentSize, 1.0)));
+  out.spiralSegmentGap = Math.max(0.15, Math.min(6.0, safeNumber(out.spiralSegmentGap, 1.0)));
+
+  const validDotPatterns = ['uniform', 'golden', 'harmonicClusters', 'chordConstellation', 'cymaticPulse'];
+  if (!validDotPatterns.includes(String(out.spiralDotPattern))) {
+    out.spiralDotPattern = fallbackBase.spiralDotPattern || 'harmonicClusters';
+  }
+  const validDotShapes = ['circle', 'diamond', 'star', 'ring'];
+  if (!validDotShapes.includes(String(out.spiralDotShape))) {
+    out.spiralDotShape = fallbackBase.spiralDotShape || 'circle';
+  }
+  out.spiralRadialTaper = Math.max(0.0, Math.min(2.0, safeNumber(out.spiralRadialTaper, 1.0)));
+  out.spiralHarmonicColorShift = Math.max(0, Math.min(180, safeNumber(out.spiralHarmonicColorShift, 38)));
+
+  // Validate Experimental OmniFrecuencias Holographic Field params
+  if (out.omniFreqSource !== 'liveAudio' && out.omniFreqSource !== 'manualHz') {
+    out.omniFreqSource = fallbackBase.omniFreqSource || 'liveAudio';
+  }
+  const validOmniGeoms = [
+    'autoResonance',
+    'holographicGalaxy',
+    'harmonicMandala',
+    'heterodyneLattice',
+    'phyllotaxisCymatic',
+    'roseHarmonic',
+  ];
+  if (!validOmniGeoms.includes(String(out.omniGeometryMode))) {
+    out.omniGeometryMode = fallbackBase.omniGeometryMode || 'autoResonance';
+  }
+  const validOmniColors = [
+    'opticalOctave',
+    'monochromePearl',
+    'harmonicIntervals',
+    'starseedHologram',
+    'visualizerSync',
+    'cymaticAurora',
+  ];
+  if (!validOmniColors.includes(String(out.omniColorMode))) {
+    out.omniColorMode = fallbackBase.omniColorMode || 'opticalOctave';
+  }
+  out.omniBaseFreqHz = Math.max(1, Math.min(4000, safeNumber(out.omniBaseFreqHz, 432)));
+  out.omniSecondaryFreqHz = Math.max(1, Math.min(4000, safeNumber(out.omniSecondaryFreqHz, 369)));
+  out.omniPointCount = Math.max(400, Math.min(6000, Math.round(safeNumber(out.omniPointCount, 2800))));
+  out.omniPointSize = Math.max(0.35, Math.min(3.5, safeNumber(out.omniPointSize, 1.25)));
+  out.omniK = Math.max(1.0005, Math.min(1.012, safeNumber(out.omniK, 1.0022)));
+  out.omniAngleMultiplier = Math.max(0.2, Math.min(4.0, safeNumber(out.omniAngleMultiplier, 1.0)));
+  out.omniDepthSpeed = Math.max(0.0, Math.min(3.0, safeNumber(out.omniDepthSpeed, 0.85)));
+  out.omniSymmetryInfluence = Math.max(0.0, Math.min(1.0, safeNumber(out.omniSymmetryInfluence, 0.62)));
+  out.omniOpacity = Math.max(0.1, Math.min(1.0, safeNumber(out.omniOpacity, 0.92)));
+
+  // Strip corrupt or legacy hex strings accidentally written into geometry mode arrays
+  const validSgModeKeys = new Set(Object.keys(DEFAULT_PARAMS.sgSettings));
+  if (Array.isArray(out.sacredGeometryModes)) {
+    out.sacredGeometryModes = Array.from(
+      new Set((out.sacredGeometryModes as string[]).filter((m) => validSgModeKeys.has(m)))
+    );
+  }
+  if (Array.isArray(out.spiralResonanceModes)) {
+    out.spiralResonanceModes = Array.from(
+      new Set((out.spiralResonanceModes as string[]).filter((m) => validSgModeKeys.has(m)))
+    );
+  }
+
+  // Normalize discrete integer fields so interpolation or legacy presets never leave fractional indices
+  out.iter = Math.max(10, Math.round(safeNumber(out.iter, DEFAULT_PARAMS.iter)));
+  out.rootNote = (((Math.round(safeNumber(out.rootNote, DEFAULT_PARAMS.rootNote)) % 12) + 12) % 12);
+  out.genesisStage = Math.max(0, Math.min(6, Math.round(safeNumber(out.genesisStage, DEFAULT_PARAMS.genesisStage))));
 
   return out as unknown as VisualizerParams;
 }

@@ -2,17 +2,89 @@ package com.audiomorphic.ar;
 
 import com.getcapacitor.BridgeActivity;
 
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
+import android.view.Surface;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import java.util.Locale;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements SensorEventListener {
+    private static final int REQ_SPATIAL_MEDIA_PERMS = 4321;
+    private SensorManager sensorManager;
+    private Sensor activeMotionSensor;
+    private int activeSensorType = 0;
+    private final float[] rotMatrix = new float[9];
+    private final float[] remappedMatrix = new float[9];
+    private volatile boolean imuActive = false;
+    private volatile double imuBetaDeg = 0.0;
+    private volatile double imuGammaDeg = 0.0;
+    private boolean jsBridgeAttached = false;
+
+    public class AndroidSpatialSensorsBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return activeMotionSensor != null;
+        }
+
+        @JavascriptInterface
+        public boolean isActive() {
+            return imuActive;
+        }
+
+        @JavascriptInterface
+        public double getBeta() {
+            return imuBetaDeg;
+        }
+
+        @JavascriptInterface
+        public double getGamma() {
+            return imuGammaDeg;
+        }
+
+        @JavascriptInterface
+        public String getOrientationJson() {
+            return String.format(
+                Locale.US,
+                "{\"active\":%b,\"beta\":%.4f,\"gamma\":%.4f}",
+                imuActive,
+                imuBetaDeg,
+                imuGammaDeg
+            );
+        }
+
+        @JavascriptInterface
+        public boolean ensureCameraPermission() {
+            if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
+            ActivityCompat.requestPermissions(
+                MainActivity.this,
+                new String[] { Manifest.permission.CAMERA },
+                REQ_SPATIAL_MEDIA_PERMS
+            );
+            return false;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Pre-configure window for complete immersive full screen before inflation
@@ -23,8 +95,112 @@ public class MainActivity extends BridgeActivity {
         );
 
         super.onCreate(savedInstanceState);
+        initNativeSpatialSensors();
+        attachNativeSensorBridge();
         setupEdgeToEdgeFullscreen();
     }
+
+    private void initNativeSpatialSensors() {
+        try {
+            sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            if (sensorManager == null) return;
+            Sensor gameRot = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+            if (gameRot != null) {
+                activeMotionSensor = gameRot;
+                activeSensorType = Sensor.TYPE_GAME_ROTATION_VECTOR;
+                return;
+            }
+            Sensor rotVec = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+            if (rotVec != null) {
+                activeMotionSensor = rotVec;
+                activeSensorType = Sensor.TYPE_ROTATION_VECTOR;
+                return;
+            }
+            Sensor accel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (accel != null) {
+                activeMotionSensor = accel;
+                activeSensorType = Sensor.TYPE_ACCELEROMETER;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void attachNativeSensorBridge() {
+        if (jsBridgeAttached) return;
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView wv = getBridge().getWebView();
+                wv.addJavascriptInterface(new AndroidSpatialSensorsBridge(), "AndroidSpatialSensors");
+                jsBridgeAttached = true;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private int getDisplayRotationEnum() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Display d = getDisplay();
+                if (d != null) return d.getRotation();
+            }
+            WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null && wm.getDefaultDisplay() != null) {
+                return wm.getDefaultDisplay().getRotation();
+            }
+        } catch (Throwable ignored) {}
+        return Surface.ROTATION_0;
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (event == null || event.values == null) return;
+        int rot = getDisplayRotationEnum();
+        if (activeSensorType == Sensor.TYPE_GAME_ROTATION_VECTOR || activeSensorType == Sensor.TYPE_ROTATION_VECTOR) {
+            SensorManager.getRotationMatrixFromVector(rotMatrix, event.values);
+            int axisX = SensorManager.AXIS_X;
+            int axisY = SensorManager.AXIS_Y;
+            if (rot == Surface.ROTATION_90) {
+                axisX = SensorManager.AXIS_Y;
+                axisY = SensorManager.AXIS_MINUS_X;
+            } else if (rot == Surface.ROTATION_180) {
+                axisX = SensorManager.AXIS_MINUS_X;
+                axisY = SensorManager.AXIS_MINUS_Y;
+            } else if (rot == Surface.ROTATION_270) {
+                axisX = SensorManager.AXIS_MINUS_Y;
+                axisY = SensorManager.AXIS_X;
+            }
+            SensorManager.remapCoordinateSystem(rotMatrix, axisX, axisY, remappedMatrix);
+            // Vector cenital (+Z mundial) expresado en coordenadas de pantalla sin bloqueo de cardán (gimbal lock) a 90 grados
+            double upX = remappedMatrix[6];
+            double upY = remappedMatrix[7];
+            double upZ = remappedMatrix[8];
+            imuBetaDeg = Math.toDegrees(Math.atan2(upY, upZ));
+            imuGammaDeg = Math.toDegrees(Math.atan2(-upX, Math.hypot(upY, upZ)));
+            imuActive = true;
+        } else if (activeSensorType == Sensor.TYPE_ACCELEROMETER && event.values.length >= 3) {
+            double ax = event.values[0];
+            double ay = event.values[1];
+            double az = event.values[2];
+            double sx = ax, sy = ay;
+            if (rot == Surface.ROTATION_90) {
+                sx = -ay;
+                sy = ax;
+            } else if (rot == Surface.ROTATION_180) {
+                sx = -ax;
+                sy = -ay;
+            } else if (rot == Surface.ROTATION_270) {
+                sx = ay;
+                sy = -ax;
+            }
+            double mag = Math.sqrt(sx * sx + sy * sy + az * az);
+            if (mag > 1.0) {
+                imuBetaDeg = Math.toDegrees(Math.atan2(sy, az));
+                imuGammaDeg = Math.toDegrees(Math.atan2(-sx, Math.hypot(sy, az)));
+                imuActive = true;
+            }
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {}
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
@@ -37,7 +213,23 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        attachNativeSensorBridge();
+        if (sensorManager != null && activeMotionSensor != null) {
+            try {
+                sensorManager.registerListener(this, activeMotionSensor, SensorManager.SENSOR_DELAY_GAME);
+            } catch (Throwable ignored) {}
+        }
         setupEdgeToEdgeFullscreen();
+    }
+
+    @Override
+    public void onPause() {
+        if (sensorManager != null) {
+            try {
+                sensorManager.unregisterListener(this);
+            } catch (Throwable ignored) {}
+        }
+        super.onPause();
     }
 
     @Override

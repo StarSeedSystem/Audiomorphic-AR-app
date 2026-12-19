@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ControlPanel from './components/ControlPanel';
 import VisualizerCanvas from './components/VisualizerCanvas';
 import VisualizerVR from './components/VisualizerVR';
+import OmniHolographicLayer from './components/OmniHolographicLayer';
+import FaceMaskPreview from './components/FaceMaskPreview';
 import { BackgroundLayer } from './components/BackgroundLayer';
 import { AuthModal } from './components/AuthModal';
 import { InfoHubModal, InfoHubTab } from './components/InfoHubModal';
@@ -19,7 +21,8 @@ import { useAudioAnalyzer } from './hooks/useAudioAnalyzer';
 import { useAuth } from './contexts/AuthContext';
 import ProfileMenu from './components/ProfileMenu';
 import StarSeedSymbol from './components/StarSeedSymbol';
-import { Zap, Activity, RotateCw, Star, Clock, Info, Heart, BrainCircuit, Radio } from 'lucide-react';
+import { Zap, Activity, RotateCw, Star, Clock, Info, Heart, BrainCircuit, Radio, Compass, Camera, X } from 'lucide-react';
+import { enrichPresetWithHarmonicStroke, computeAutoHarmonicCornerRoundingTarget } from './lib/harmonicSpiralStroke';
 import { EMBED, getPresetParams, getSyntheticMetrics } from './utils/embedMode';
 import { useChromaticMorph } from './hooks/useChromaticMorph';
 import { useMenu3DTilt } from './hooks/useMenu3DTilt';
@@ -44,6 +47,23 @@ const PLATONIC_FORMS = [
   { name: 'Icosaedro (Agua)', V: 12, E: 30 },
   { name: 'Dodecaedro (Éter)', V: 20, E: 30 }
 ];
+
+// Paletas coherentes de perturbación ondulada por etapa Génesis y registro tonal
+const GENESIS_WAVE_PALETTES: SacredGeometryMode[][] = [
+  ['quantumWave', 'goldenSpiral'],
+  ['flowerOfLife', 'yinYang'],
+  ['flowerOfLife', 'torus', 'lotus'],
+  ['platonicSolids', 'vectorEquilibrium', 'goldenSpiral'],
+  ['flowerOfLife', 'sriYantra', 'mandala2'],
+  ['vectorEquilibrium', 'merkaba', 'cymatics'],
+  ['metatron', 'holographicFractal', 'sriYantra'],
+];
+
+const SPECTRAL_WAVE_SETS: Record<'bass' | 'mid' | 'treble', SacredGeometryMode[]> = {
+  bass: ['torus', 'cymatics', 'sriYantra', 'vectorEquilibrium', 'mandala1', 'metatron'],
+  mid: ['flowerOfLife', 'goldenSpiral', 'yinYang', 'treeOfLife', 'mandala2', 'lotus', 'dharmaChakra'],
+  treble: ['quantumWave', 'holographicFractal', 'merkaba', 'platonicSolids', 'chakras', 'om', 'mandala3'],
+};
 
 // Linear interpolation
 const lerp = (start: number, end: number, amt: number) => (1 - amt) * start + amt * end;
@@ -79,9 +99,9 @@ const calculateHarmonicGeometry = (V: number, E: number): {
   // 2. REGIMEN
   // Primario: Alpha >= Beta (Estabilidad)
   // Reciproco: Alpha < Beta (Tensión)
-  // Void check
+  // Void check: espiral curva suave hacia el fondo
   if (V === 1 && E === 0) {
-    return { alpha: 0.5, beta: 0, sigma: 1, gamma: 0, k: 1, psi: 0.05, regime: 'void' };
+    return { alpha: 0.5, beta: 0, sigma: 1, gamma: 0, k: 0.9958, psi: 0.11, regime: 'void' };
   }
 
   const regime: GeometryRegime = alpha >= beta ? 'primary' : 'reciprocal';
@@ -97,19 +117,16 @@ const calculateHarmonicGeometry = (V: number, E: number): {
   const gamma = c - b; // Contracción (Yin)
 
   // 5. ECUACION DE LA ESPIRAL
-  // k = Factor de Cierre. 
-  // Treatise: k = Gamma / Sigma. 
   let k_raw = (sigma === 0) ? 1 : (gamma / sigma);
-
-  // Special case for perfect equilibrium (Vesica, Square) where Gamma = Sigma (b=0) -> k=1
   if (b < 0.001) k_raw = 1.0;
 
-  // VISUAL CORRECTION: 
-  // Raw math values (e.g. 0.7) cause the spiral to collapse to zero in the fractal loop.
-  // We map the "geometric tension" (deviation from 1) to a very subtle visual deviation
-  // typically between 0.995 and 1.000, so the spiral remains full-screen.
-  // The '0.004' factor ensures the geometry influences the shape without destroying visibility.
-  const k = safeNumber(1.0 - (1.0 - k_raw) * 0.004, 1.0); 
+  // Dualidad armónica real:
+  // - Régimen recíproco (tensión Yin): contracción hacia el fondo profundo (k < 1.0: 0.9925..0.9968)
+  // - Régimen primario (expansión Yang): espiral densa multicapa (k > 1.0: 1.0024..1.0078)
+  const k =
+    regime === 'reciprocal'
+      ? safeNumber(0.9968 - (1.0 - k_raw) * 0.0043, 0.9945)
+      : safeNumber(1.0024 + (1.0 - k_raw) * 0.0054, 1.0045);
 
   // Psi = Angulo de Giro = arccos(b/c)
   const ratio = c === 0 ? 1 : Math.max(-1, Math.min(1, b / c));
@@ -136,6 +153,29 @@ const App: React.FC = () => {
     if (saved) {
       try {
         initialParams = sanitizeVisualizerParams(JSON.parse(saved), DEFAULT_PARAMS);
+        // Migración única v3: restaurar geometría principal de líneas rectas (evitando ángulos de bobina pequeña < 0.35 inyectados previamente)
+        let migratedV3 = false;
+        try {
+          migratedV3 = localStorage.getItem('audiomorphic_straight_corners_v3') === '1';
+        } catch {
+          migratedV3 = false;
+        }
+        if (!migratedV3) {
+          const wrappedPsi = Math.abs(Math.atan2(Math.sin(initialParams.psi || 0), Math.cos(initialParams.psi || 0)));
+          if (wrappedPsi < 0.36 || Math.abs(wrappedPsi - Math.PI) < 0.16) {
+            initialParams.psi = DEFAULT_PARAMS.psi;
+          }
+          initialParams.spiralCornerRounding = 0;
+          if (!initialParams.autoPilot) {
+            initialParams.sgAutoResonance = false;
+            initialParams.spiralResonanceModes = [];
+          }
+          try {
+            localStorage.setItem('audiomorphic_straight_corners_v3', '1');
+          } catch {
+            /* ignore */
+          }
+        }
         try {
           localStorage.setItem('audiomorphic_params', JSON.stringify(initialParams));
         } catch {
@@ -313,9 +353,37 @@ const App: React.FC = () => {
     getAudioMetrics
   } = audioAnalyzer;
 
+  const setParamsSynced = useCallback(
+    (updater: React.SetStateAction<VisualizerParams>) => {
+      setParams((prev) => {
+        const baseState = paramsRef.current.autoPilot
+          ? {
+              ...prev,
+              k: paramsRef.current.k,
+              psi: paramsRef.current.psi,
+              z0_r: paramsRef.current.z0_r,
+              z0_i: paramsRef.current.z0_i,
+              baseHue: paramsRef.current.baseHue,
+              zoom: paramsRef.current.zoom,
+              distanceZoom: paramsRef.current.distanceZoom,
+              spiralThickness: paramsRef.current.spiralThickness,
+              spiralSegmentSize: paramsRef.current.spiralSegmentSize,
+              spiralSegmentGap: paramsRef.current.spiralSegmentGap,
+              genesisStage: paramsRef.current.genesisStage,
+              geometryData: paramsRef.current.geometryData,
+            }
+          : prev;
+        const next = typeof updater === 'function' ? updater(baseState) : updater;
+        paramsRef.current = next;
+        return next;
+      });
+    },
+    []
+  );
+
   const live = useLiveTransmission({
     params,
-    setParams,
+    setParams: setParamsSynced,
     paramsRef,
     identity,
     sync,
@@ -391,6 +459,7 @@ const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [controlsVisible, setControlsVisible] = useState(false);
+  const [showCameraHudPreview, setShowCameraHudPreview] = useState(true);
   const [showTouchHint, setShowTouchHint] = useState(true);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controlsVisibleRef = useRef(false);
@@ -400,7 +469,12 @@ const App: React.FC = () => {
   const menuHoveredRef = useRef(false);
   const lastUiSyncTimeRef = useRef(0);
 
-  const menuTilt = useMenu3DTilt({ maxDeg: 2.6, maxTranslatePx: 5, autoGyro: true });
+  const menuTilt = useMenu3DTilt({
+    maxDeg: 1.85,
+    maxTranslatePx: 5.2,
+    autoGyro: true,
+    enableGlobalSpatial: true,
+  });
   const { setInteractionPaused } = menuTilt;
 
   const setMenuInteracting = useCallback(
@@ -483,6 +557,9 @@ const App: React.FC = () => {
     targetZoom: DEFAULT_PARAMS.zoom,
     targetDistanceZoom: DEFAULT_PARAMS.distanceZoom,
     targetSpiralThickness: DEFAULT_PARAMS.spiralThickness,
+    targetSpiralCornerRounding: DEFAULT_PARAMS.spiralCornerRounding,
+    targetSpiralSegmentSize: DEFAULT_PARAMS.spiralSegmentSize,
+    targetSpiralSegmentGap: DEFAULT_PARAMS.spiralSegmentGap,
     lastSetK: DEFAULT_PARAMS.k,
     lastSetPsi: DEFAULT_PARAMS.psi,
     lastSetZ0_r: DEFAULT_PARAMS.z0_r,
@@ -491,6 +568,9 @@ const App: React.FC = () => {
     lastSetZoom: DEFAULT_PARAMS.zoom,
     lastSetDistanceZoom: DEFAULT_PARAMS.distanceZoom,
     lastSetSpiralThickness: DEFAULT_PARAMS.spiralThickness,
+    lastSetSpiralCornerRounding: DEFAULT_PARAMS.spiralCornerRounding,
+    lastSetSpiralSegmentSize: DEFAULT_PARAMS.spiralSegmentSize,
+    lastSetSpiralSegmentGap: DEFAULT_PARAMS.spiralSegmentGap,
     lastEmittedK: DEFAULT_PARAMS.k,
     lastEmittedPsi: DEFAULT_PARAMS.psi,
     lastEmittedZ0_r: DEFAULT_PARAMS.z0_r,
@@ -499,6 +579,10 @@ const App: React.FC = () => {
     lastEmittedZoom: DEFAULT_PARAMS.zoom,
     lastEmittedDistanceZoom: DEFAULT_PARAMS.distanceZoom,
     lastEmittedSpiralThickness: DEFAULT_PARAMS.spiralThickness,
+    lastEmittedSpiralCornerRounding: DEFAULT_PARAMS.spiralCornerRounding,
+    lastEmittedSpiralSegmentSize: DEFAULT_PARAMS.spiralSegmentSize,
+    lastEmittedSpiralSegmentGap: DEFAULT_PARAMS.spiralSegmentGap,
+    prevVolume: 0,
     lastBeatTime: 0,
     lastModeUpdateTime: 0,
     currentParams: { ...DEFAULT_PARAMS },
@@ -518,17 +602,26 @@ const App: React.FC = () => {
   const handleApplyPreset = (preset: any) => {
     try {
       const raw = preset?.params || preset?.params_json || preset;
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : { ...raw };
-      if (parsed && typeof parsed === 'object') {
-        // Normalizar compatibilidad con modos de geometría sagrada
+      const parsedRaw = typeof raw === 'string' ? JSON.parse(raw) : { ...raw };
+      if (parsedRaw && typeof parsedRaw === 'object') {
+        const parsed = enrichPresetWithHarmonicStroke(parsedRaw, {
+          id: preset?.id,
+          category: preset?.category,
+          name: preset?.name || preset?.title,
+        });
+        // Normalizar compatibilidad con modos de geometría sagrada y ondas de espiral
         if ((parsed as any).sgResonanceModes && !parsed.sacredGeometryModes) {
           parsed.sacredGeometryModes = (parsed as any).sgResonanceModes;
+        }
+        if ((parsed as any).sgResonanceModes && (!parsed.spiralResonanceModes || parsed.spiralResonanceModes.length === 0)) {
+          parsed.spiralResonanceModes = (parsed as any).sgResonanceModes;
         }
         if (parsed.sacredGeometryModes && parsed.sacredGeometryModes.length > 0) {
           parsed.sacredGeometryEnabled = true;
         }
         if (parsed.autoPilotMode === 'genesis') {
           parsed.sacredGeometryEnabled = true;
+          parsed.sgAutoResonance = true;
         }
 
         // Sincronizar inmediatamente los objetivos del piloto automático para evitar desfase o retención
@@ -542,6 +635,10 @@ const App: React.FC = () => {
           if (typeof parsed.z0_r === 'number' && Number.isFinite(parsed.z0_r)) { p.targetZ0_r = parsed.z0_r; p.currentParams.z0_r = parsed.z0_r; p.lastEmittedZ0_r = parsed.z0_r; p.lastSetZ0_r = parsed.z0_r; }
           if (typeof parsed.z0_i === 'number' && Number.isFinite(parsed.z0_i)) { p.targetZ0_i = parsed.z0_i; p.currentParams.z0_i = parsed.z0_i; p.lastEmittedZ0_i = parsed.z0_i; p.lastSetZ0_i = parsed.z0_i; }
           if (typeof parsed.spiralThickness === 'number' && Number.isFinite(parsed.spiralThickness)) { p.targetSpiralThickness = parsed.spiralThickness; p.currentParams.spiralThickness = parsed.spiralThickness; p.lastEmittedSpiralThickness = parsed.spiralThickness; p.lastSetSpiralThickness = parsed.spiralThickness; }
+          const nextCorner = typeof parsed.spiralCornerRounding === 'number' && Number.isFinite(parsed.spiralCornerRounding) ? parsed.spiralCornerRounding : 0;
+          p.targetSpiralCornerRounding = nextCorner; p.currentParams.spiralCornerRounding = nextCorner; p.lastEmittedSpiralCornerRounding = nextCorner; p.lastSetSpiralCornerRounding = nextCorner;
+          if (typeof parsed.spiralSegmentSize === 'number' && Number.isFinite(parsed.spiralSegmentSize)) { p.targetSpiralSegmentSize = parsed.spiralSegmentSize; p.currentParams.spiralSegmentSize = parsed.spiralSegmentSize; p.lastEmittedSpiralSegmentSize = parsed.spiralSegmentSize; p.lastSetSpiralSegmentSize = parsed.spiralSegmentSize; }
+          if (typeof parsed.spiralSegmentGap === 'number' && Number.isFinite(parsed.spiralSegmentGap)) { p.targetSpiralSegmentGap = parsed.spiralSegmentGap; p.currentParams.spiralSegmentGap = parsed.spiralSegmentGap; p.lastEmittedSpiralSegmentGap = parsed.spiralSegmentGap; p.lastSetSpiralSegmentGap = parsed.spiralSegmentGap; }
         }
 
         setParams(prev => sanitizeVisualizerParams(parsed, prev));
@@ -610,6 +707,18 @@ const App: React.FC = () => {
         p.targetSpiralThickness = currentParams.spiralThickness;
         p.currentParams.spiralThickness = currentParams.spiralThickness;
       }
+      if (Math.abs((currentParams.spiralCornerRounding ?? 0) - p.lastEmittedSpiralCornerRounding) > 0.001) {
+        p.targetSpiralCornerRounding = currentParams.spiralCornerRounding ?? 0;
+        p.currentParams.spiralCornerRounding = currentParams.spiralCornerRounding ?? 0;
+      }
+      if (Math.abs((currentParams.spiralSegmentSize ?? 1) - p.lastEmittedSpiralSegmentSize) > 0.001) {
+        p.targetSpiralSegmentSize = currentParams.spiralSegmentSize ?? 1;
+        p.currentParams.spiralSegmentSize = currentParams.spiralSegmentSize ?? 1;
+      }
+      if (Math.abs((currentParams.spiralSegmentGap ?? 1) - p.lastEmittedSpiralSegmentGap) > 0.001) {
+        p.targetSpiralSegmentGap = currentParams.spiralSegmentGap ?? 1;
+        p.currentParams.spiralSegmentGap = currentParams.spiralSegmentGap ?? 1;
+      }
 
       // 2. Detect ControlPanel target updates
       if (currentParams.targetK !== undefined && currentParams.targetK !== p.lastSetK) {
@@ -643,6 +752,18 @@ const App: React.FC = () => {
       if (currentParams.targetSpiralThickness !== undefined && currentParams.targetSpiralThickness !== p.lastSetSpiralThickness) {
         p.targetSpiralThickness = currentParams.targetSpiralThickness;
         p.lastSetSpiralThickness = currentParams.targetSpiralThickness;
+      }
+      if (currentParams.targetSpiralCornerRounding !== undefined && currentParams.targetSpiralCornerRounding !== p.lastSetSpiralCornerRounding) {
+        p.targetSpiralCornerRounding = currentParams.targetSpiralCornerRounding;
+        p.lastSetSpiralCornerRounding = currentParams.targetSpiralCornerRounding;
+      }
+      if (currentParams.targetSpiralSegmentSize !== undefined && currentParams.targetSpiralSegmentSize !== p.lastSetSpiralSegmentSize) {
+        p.targetSpiralSegmentSize = currentParams.targetSpiralSegmentSize;
+        p.lastSetSpiralSegmentSize = currentParams.targetSpiralSegmentSize;
+      }
+      if (currentParams.targetSpiralSegmentGap !== undefined && currentParams.targetSpiralSegmentGap !== p.lastSetSpiralSegmentGap) {
+        p.targetSpiralSegmentGap = currentParams.targetSpiralSegmentGap;
+        p.lastSetSpiralSegmentGap = currentParams.targetSpiralSegmentGap;
       }
 
       // --- AUDIO REACTIVE DRIFT & PULSES ---
@@ -686,13 +807,16 @@ const App: React.FC = () => {
           p.genesisTargetStage = stageIdx;
         }
 
-        const currentStage = GENESIS_STAGES[p.genesisTargetStage];
+        const safeStageIdx = Math.max(0, Math.min(GENESIS_STAGES.length - 1, Math.round(p.genesisTargetStage || 0)));
+        const currentStage = GENESIS_STAGES[safeStageIdx] ?? GENESIS_STAGES[0];
         const math = calculateHarmonicGeometry(currentStage.V, currentStage.E);
 
         // Audio reactivity modulates the strict math slightly (Breathing)
-        const breathing = 1.0 + (volume * 0.015 * (emotionSens * 2));
+        const breathing = math.k >= 1.0
+          ? 1.0 + (volume * 0.004 * (emotionSens * 2))
+          : 1.0 - (volume * 0.003 * (emotionSens * 2));
 
-        p.targetPsi = math.psi;
+        p.targetPsi = math.psi > 0.01 ? math.psi : DEFAULT_PARAMS.psi;
         p.targetK = math.k * breathing;
         p.targetZ0_r = 0;
         p.targetZ0_i = 0;
@@ -714,34 +838,45 @@ const App: React.FC = () => {
           name: currentStage.name
         };
 
-        pulseZoom += (volume * 0.0002);
-        pulseDistanceZoom += (volume * 0.05 * scaleFactor);
-        pulseSpiralThickness += (bass * 0.04 * scaleFactor); // Reducido para evitar el "grosor excesivo"
-        pulseK += (bass * 0.005);
-        pulseZ0_r += (Math.random() > 0.5 ? 1 : -1) * (mid * 0.01);
-        pulseZ0_i += (Math.random() > 0.5 ? 1 : -1) * (treble * 0.01);
-        pulsePsi += (mid * 0.0005) * (currentParams.autoSpeed ?? 1.0);
-        pulseHue += (volume * 0.5) * (currentParams.autoSpeed ?? 1.0);
+        pulseZoom += (volume * 0.00024);
+        pulseDistanceZoom += (volume * 0.08 * scaleFactor);
+        pulseSpiralThickness += (bass * 0.04 * scaleFactor);
+        pulseK += (p.currentParams.k < 1.0 ? -1 : 1) * (bass * 0.0035);
+        pulseZ0_r += Math.sin(now * 0.0016) * (mid * 0.015);
+        pulseZ0_i += Math.cos(now * 0.0014) * (treble * 0.015);
+        pulsePsi += (0.00055 + mid * 0.0008) * (currentParams.autoSpeed ?? 1.0);
+        pulseHue += (0.12 + volume * 0.5) * (currentParams.autoSpeed ?? 1.0);
+
+        // Viaje automático de profundidad hacia el fondo y retorno orgánico en Génesis
+        const deepPlunge = 0.5 - 0.5 * Math.cos(now * 0.00038 + safeStageIdx * 0.85); // 0..1 (1 = fondo profundo)
+        const targetDeepZoom = lerp(0.00135, 0.00020, deepPlunge) + bass * 0.00035;
+        const targetDeepDist = lerp(1.65, 0.26, deepPlunge) + Math.sin(now * 0.00052) * 0.18 + bass * 0.32;
+        p.targetZoom += (targetDeepZoom - p.targetZoom) * 0.012;
+        p.targetDistanceZoom += (targetDeepDist - p.targetDistanceZoom) * 0.012;
       }
       // --- HARMONIC MODE (Musical Geometry) ---
       else if (currentParams.autoPilotMode === 'harmonic') {
         const emotionSens = currentParams.autoEmotionSensitivity ?? 0.5;
-        const rawNote = Math.floor(frequency * 36);
-        const noteIndex = rawNote % 12;
-        const interval = Math.abs(noteIndex - currentParams.rootNote) % 12;
+        const rawNote = Math.floor((Number.isFinite(frequency) ? frequency : 0) * 36);
+        const noteIndex = ((rawNote % 12) + 12) % 12;
+        const safeRoot = Number.isFinite(currentParams.rootNote) ? Math.round(currentParams.rootNote) : 0;
+        const interval = (((noteIndex - safeRoot) % 12) + 12) % 12;
 
-        let V = 1, E = 0, name = "Unison";
+        let V = 12, E = 12, name = "Cromática";
         switch (interval) {
           case 6: V = 2; E = 1; name = "Tritono"; break;
           case 4: V = 3; E = 3; name = "Aumentada"; break;
           case 3: V = 4; E = 4; name = "Disminuida"; break;
           case 2: V = 6; E = 6; name = "Tonos Enteros"; break;
           case 7: V = 7; E = 7; name = "Escala Mayor"; break;
+          case 9: V = 7; E = 12; name = "Sexta Armónica"; break;
           default: V = 12; E = 12; name = "Cromática"; break;
         }
 
         const math = calculateHarmonicGeometry(V, E);
-        const breathing = 1.0 + (volume * 0.012 * (emotionSens * 2));
+        const breathing = math.k >= 1.0
+          ? 1.0 + (volume * 0.004 * (emotionSens * 2))
+          : 1.0 - (volume * 0.003 * (emotionSens * 2));
 
         p.targetPsi = math.psi;
         p.targetK = math.k * breathing;
@@ -753,14 +888,21 @@ const App: React.FC = () => {
           V, E, alpha: math.alpha, beta: math.beta, regime: math.regime, name
         };
 
-        pulseZoom += (volume * 0.0002);
-        pulseDistanceZoom += (volume * 0.05 * scaleFactor);
+        pulseZoom += (volume * 0.00022);
+        pulseDistanceZoom += (volume * 0.07 * scaleFactor);
         pulseSpiralThickness += (bass * 0.04 * scaleFactor);
-        pulseK += (bass * 0.005);
-        pulseZ0_r += (Math.random() > 0.5 ? 1 : -1) * (mid * 0.01);
-        pulseZ0_i += (Math.random() > 0.5 ? 1 : -1) * (treble * 0.01);
-        pulsePsi += (mid * 0.0005) * (currentParams.autoSpeed ?? 1.0);
-        pulseHue += (volume * 0.5) * (currentParams.autoSpeed ?? 1.0);
+        pulseK += (p.currentParams.k < 1.0 ? -1 : 1) * (bass * 0.0035);
+        pulseZ0_r += Math.sin(now * 0.0016) * (mid * 0.015);
+        pulseZ0_i += Math.cos(now * 0.0014) * (treble * 0.015);
+        pulsePsi += (0.00065 + mid * 0.0008) * (currentParams.autoSpeed ?? 1.0);
+        pulseHue += (0.14 + volume * 0.5) * (currentParams.autoSpeed ?? 1.0);
+
+        // Viaje continuo de profundidad hacia el fondo y acercamiento armónico
+        const harmPlunge = 0.5 - 0.5 * Math.cos(now * 0.00034); // 0..1 (1 = inmersión profunda hacia el fondo)
+        const targetHarmZoom = lerp(0.00132, 0.00018, harmPlunge) + mid * 0.00035;
+        const targetHarmDist = lerp(1.62, 0.24, harmPlunge) + Math.sin(now * 0.00046) * 0.18 + bass * 0.28;
+        p.targetZoom += (targetHarmZoom - p.targetZoom) * 0.011;
+        p.targetDistanceZoom += (targetHarmDist - p.targetDistanceZoom) * 0.011;
       }
       // --- DRIFT & ADVANCED RANDOM MODES ---
       else {
@@ -783,20 +925,20 @@ const App: React.FC = () => {
 
           if ((isHarmonic || isDeepResonance) && (now - p.lastBeatTime > beatCooldown)) {
             p.lastBeatTime = now;
-            p.targetPsi += (Math.PI / 4) * (isDeepResonance ? 0.5 : 1.0);
-            p.targetK += (Math.random() - 0.5) * 0.01 * emotionSens;
-            p.targetZoom += (Math.random() - 0.5) * 0.001 * emotionSens;
-            p.targetDistanceZoom += (Math.random() - 0.5) * 0.5 * emotionSens;
-            p.targetSpiralThickness += (Math.random() - 0.5) * 0.2 * emotionSens;
+            p.targetPsi += (Math.PI / 4) * (isDeepResonance ? 0.35 : 0.6);
+            p.targetK += (Math.random() - 0.5) * 0.003 * emotionSens;
+            p.targetZoom += (Math.random() - 0.5) * 0.0003 * emotionSens;
+            p.targetDistanceZoom += (Math.random() - 0.5) * 0.25 * emotionSens;
+            p.targetSpiralThickness += (Math.random() - 0.5) * 0.18 * emotionSens;
           }
-          pulsePsi += (mid * 0.0002 * (0.5 + emotionSens)) * speed;
+          pulsePsi += (0.0006 + mid * 0.0004 * (0.5 + emotionSens)) * speed;
           pulseHue += (0.1 + fluidity * 0.2) * speed;
-          pulseZoom += (volume * 0.0002);
+          pulseZoom += (volume * 0.00018);
           pulseDistanceZoom += (volume * 0.05);
-          pulseSpiralThickness += (bass * 0.05);
-          pulseK += (bass * 0.003);
-          pulseZ0_r += (Math.random() > 0.5 ? 1 : -1) * (mid * 0.005);
-          pulseZ0_i += (Math.random() > 0.5 ? 1 : -1) * (treble * 0.005);
+          pulseSpiralThickness += (bass * 0.04);
+          pulseK += (p.currentParams.k < 1.0 ? -1 : 1) * (bass * 0.0025);
+          pulseZ0_r += Math.sin(now * 0.0014) * (mid * 0.008);
+          pulseZ0_i += Math.cos(now * 0.0012) * (treble * 0.008);
         }
         else if (currentParams.autoRandomMode === 'rhythmic') {
           const isBeat = bass > 0.6;
@@ -804,24 +946,24 @@ const App: React.FC = () => {
 
           if ((isBeat || isSnare) && (now - p.lastBeatTime > beatCooldown)) {
             p.lastBeatTime = now;
-            p.targetPsi += (Math.PI / 2) * (isBeat ? 1 : -1);
-            p.targetK += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.04);
-            p.targetZoom += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.0015);
-            p.targetDistanceZoom += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.8);
-            p.targetSpiralThickness += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.5);
+            p.targetPsi += (Math.PI / 3) * (isBeat ? 0.55 : -0.55);
+            p.targetK += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.0045);
+            p.targetZoom += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.00045);
+            p.targetDistanceZoom += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.45);
+            p.targetSpiralThickness += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.22);
             if (isSnare) {
-              p.targetZ0_r += (Math.random() - 0.5) * 0.5 * emotionSens;
-              p.targetZ0_i += (Math.random() - 0.5) * 0.5 * emotionSens;
+              p.targetZ0_r += (Math.random() - 0.5) * 0.28 * emotionSens;
+              p.targetZ0_i += (Math.random() - 0.5) * 0.28 * emotionSens;
             }
           }
-          pulsePsi += (mid * 0.002) * speed;
-          pulseHue += (volume * 3.0) * speed;
-          pulseZoom += (volume * 0.0005);
-          pulseDistanceZoom += (volume * 0.1);
-          pulseSpiralThickness += (bass * 0.1);
-          pulseK += (bass * 0.01);
-          pulseZ0_r += (Math.random() > 0.5 ? 1 : -1) * (mid * 0.02);
-          pulseZ0_i += (Math.random() > 0.5 ? 1 : -1) * (treble * 0.02);
+          pulsePsi += (0.0009 + mid * 0.0018) * speed;
+          pulseHue += (0.2 + volume * 2.5) * speed;
+          pulseZoom += (volume * 0.00028);
+          pulseDistanceZoom += (volume * 0.09);
+          pulseSpiralThickness += (bass * 0.08);
+          pulseK += (p.currentParams.k < 1.0 ? -1 : 1) * (bass * 0.0045);
+          pulseZ0_r += Math.sin(now * 0.0018) * (mid * 0.014);
+          pulseZ0_i += Math.cos(now * 0.0016) * (treble * 0.014);
         }
         else {
           // Default/Smart/DJ/Rainbow/Astral/Drift
@@ -831,110 +973,233 @@ const App: React.FC = () => {
 
           if (isBeat && (now - p.lastBeatTime > beatCooldown)) {
             p.lastBeatTime = now;
-            p.targetPsi += (Math.random() * Math.PI * 0.5);
-            p.targetZoom += (Math.random() * 0.002 - 0.001) * emotionSens;
-            p.targetDistanceZoom += (Math.random() * 1.0 - 0.5) * emotionSens;
-            p.targetSpiralThickness += (Math.random() * 0.5 - 0.25) * emotionSens;
+            p.targetPsi += (Math.random() * 0.45 + 0.1) * Math.PI * 0.35;
+            p.targetZoom += (Math.random() * 0.0007 - 0.00038) * emotionSens;
+            p.targetDistanceZoom += (Math.random() * 0.75 - 0.42) * emotionSens;
+            p.targetSpiralThickness += (Math.random() * 0.28 - 0.14) * emotionSens;
 
             if (currentParams.autoRelationshipMode === 'technical') {
-              p.targetK += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.02);
-              p.targetZ0_r += (Math.random() > 0.5 ? 1 : -1) * (frequency * 0.2);
-              p.targetZ0_i += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.2);
+              p.targetK += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.0045);
+              p.targetZ0_r += (Math.random() > 0.5 ? 1 : -1) * (frequency * 0.14);
+              p.targetZ0_i += (Math.random() > 0.5 ? 1 : -1) * (volume * 0.14);
             } else {
               if (Math.random() < fluidity) {
-                p.targetK += (Math.random() * 0.02 - 0.01) * emotionSens;
+                p.targetK += (Math.random() * 0.008 - 0.004) * emotionSens;
               }
-              if (Math.random() < fluidity * 0.5) {
-                p.targetZ0_r += (Math.random() * 0.2 - 0.1) * emotionSens;
-                p.targetZ0_i += (Math.random() * 0.2 - 0.1) * emotionSens;
+              if (Math.random() < fluidity * 0.65) {
+                p.targetZ0_r += (Math.random() * 0.28 - 0.14) * emotionSens;
+                p.targetZ0_i += (Math.random() * 0.28 - 0.14) * emotionSens;
               }
             }
           }
 
           if (currentParams.autoRelationshipMode === 'technical') {
-            pulsePsi += (mid * 0.001) * speed;
-            pulseHue += (volume * 2.0) * speed;
-            pulseZoom += (volume * 0.0005);
-            pulseDistanceZoom += (volume * 0.1);
+            pulsePsi += (0.0008 + mid * 0.0012) * speed;
+            pulseHue += (0.18 + volume * 2.0) * speed;
+            pulseZoom += (volume * 0.00025);
+            pulseDistanceZoom += (volume * 0.08);
             pulseSpiralThickness += (bass * 0.05);
-            pulseK += (bass * 0.005);
-            pulseZ0_r += (Math.random() > 0.5 ? 1 : -1) * (mid * 0.01);
-            pulseZ0_i += (Math.random() > 0.5 ? 1 : -1) * (treble * 0.01);
+            pulseK += (p.currentParams.k < 1.0 ? -1 : 1) * (bass * 0.004);
+            pulseZ0_r += Math.sin(now * 0.0016) * (mid * 0.012);
+            pulseZ0_i += Math.cos(now * 0.0014) * (treble * 0.012);
           } else {
-            pulsePsi += (mid * 0.0005 * (0.5 + emotionSens)) * speed;
+            pulsePsi += (0.0007 + mid * 0.0006 * (0.5 + emotionSens)) * speed;
             pulseHue += (0.2 + fluidity * 0.5) * (0.5 + emotionSens) * speed;
             pulseZoom += (volume * 0.0002);
-            pulseDistanceZoom += (volume * 0.05);
-            pulseSpiralThickness += (bass * 0.02);
-            pulseK += (bass * 0.002);
-            pulseZ0_r += (Math.random() > 0.5 ? 1 : -1) * (mid * 0.005);
-            pulseZ0_i += (Math.random() > 0.5 ? 1 : -1) * (treble * 0.005);
+            pulseDistanceZoom += (volume * 0.06);
+            pulseSpiralThickness += (bass * 0.03);
+            pulseK += (p.currentParams.k < 1.0 ? -1 : 1) * (bass * 0.0028);
+            pulseZ0_r += Math.sin(now * 0.0015) * (mid * 0.01);
+            pulseZ0_i += Math.cos(now * 0.0013) * (treble * 0.01);
           }
         }
       }
 
       // --- PHYSICS & REGENERATION ---
-      let alpha = 1.0;
+      let alpha = 0.06;
 
       if (currentParams.autoParamRegenMode === 'custom') {
         const delayFrames = Math.max(1, currentParams.autoParamRegenDelay * 60);
         const bufferFactor = 1.0 + (volume * (currentParams.autoParamRegenBuffer / 100));
-        alpha = Math.min(1.0, (1.0 / delayFrames) * bufferFactor);
+        alpha = Math.min(0.16, (1.0 / delayFrames) * bufferFactor);
       } else if (currentParams.autoParamRegenMode === 'instant') {
-        alpha = 1.0;
+        alpha = 0.14;
       } else {
         const viscosity = currentParams.autoViscosity ?? 0.96;
         const fluidity = currentParams.autoStyleFluidity ?? 0.5;
         const emotionSens = currentParams.autoEmotionSensitivity ?? 0.5;
-        alpha = (1 - viscosity) * 0.05 * (0.5 + fluidity * 1.5);
-        if (volume > 0.3) alpha *= (1.0 + emotionSens);
+        alpha = (1 - viscosity) * 0.08 * (0.5 + fluidity * 1.5);
+        if (volume > 0.3) alpha *= (1.0 + emotionSens * 0.6);
       }
 
       const ratioLeveler = (currentParams.autoParamRatioLeveler ?? 50) / 100;
-      const adjustedAlpha = alpha * (1.0 - ratioLeveler);
+      const adjustedAlpha = Math.max(0.004, Math.min(0.14, alpha * (1.0 - ratioLeveler * 0.72)));
 
-      // Gentle centering force to prevent getting stuck at extremes
-      if (currentParams.autoPilotMode === 'drift') {
-        p.targetK += (DEFAULT_PARAMS.k - p.targetK) * 0.005;
-        p.targetZ0_r += (0 - p.targetZ0_r) * 0.005;
-        p.targetZ0_i += (0 - p.targetZ0_i) * 0.005;
-        p.targetZoom += (DEFAULT_PARAMS.zoom - p.targetZoom) * 0.005;
-        p.targetDistanceZoom += (DEFAULT_PARAMS.distanceZoom - p.targetDistanceZoom) * 0.005;
-        p.targetSpiralThickness += (DEFAULT_PARAMS.spiralThickness - p.targetSpiralThickness) * 0.005;
+      // Viaje automático continuo hacia el fondo profundo manteniendo líneas rectas centradas
+      const depthVoyage = 0.5 - 0.5 * Math.cos(now * 0.00033); // 0 = primer plano, 1 = inmersión profunda al fondo
+      const kAttractor = p.targetK < 1.0 ? 0.9942 : 1.0052;
+      const zoomAttractor = lerp(0.00145, 0.00018, depthVoyage);
+      const distAttractor = lerp(1.75, 0.22, depthVoyage) + Math.sin(now * 0.00047) * 0.22;
+      const thickCenter = 1.18;
+
+      if (currentParams.autoPilotMode !== 'genesis' && currentParams.autoPilotMode !== 'harmonic') {
+        p.targetK += (kAttractor - p.targetK) * 0.0025;
+        p.targetZ0_r += (0 - p.targetZ0_r) * 0.006;
+        p.targetZ0_i += (0 - p.targetZ0_i) * 0.006;
+        p.targetZoom += (zoomAttractor - p.targetZoom) * 0.0055;
+        p.targetDistanceZoom += (distAttractor - p.targetDistanceZoom) * 0.0055;
+        p.targetSpiralThickness += (thickCenter - p.targetSpiralThickness) * 0.0035;
       } else {
-        // In genesis and harmonic modes, gently center the parameters that are not explicitly controlled
-        p.targetZoom += (DEFAULT_PARAMS.zoom - p.targetZoom) * 0.002;
-        p.targetDistanceZoom += (DEFAULT_PARAMS.distanceZoom - p.targetDistanceZoom) * 0.002;
-        p.targetSpiralThickness += (DEFAULT_PARAMS.spiralThickness - p.targetSpiralThickness) * 0.002;
+        p.targetSpiralThickness += (thickCenter - p.targetSpiralThickness) * 0.0025;
       }
 
-      // Prevent target parameters from drifting to extremes
-      p.targetK = Math.max(0.985, Math.min(1.015, p.targetK));
-      p.targetZ0_r = Math.max(-1.5, Math.min(1.5, p.targetZ0_r));
-      p.targetZ0_i = Math.max(-1.5, Math.min(1.5, p.targetZ0_i));
-      p.targetZoom = Math.max(0.0005, Math.min(0.005, p.targetZoom));
-      p.targetDistanceZoom = Math.max(0.1, Math.min(3.0, p.targetDistanceZoom));
-      p.targetSpiralThickness = Math.max(0.1, Math.min(5.0, p.targetSpiralThickness));
+      // Dual-regime bounds: soporta tanto espirales contraídas hacia el fondo (0.985..0.9988)
+      // como espirales expansivas densas (1.0012..1.016), evitando únicamente el punto muerto k=1.0
+      p.targetK = Math.max(0.985, Math.min(1.016, p.targetK));
+      if (p.targetK > 0.9988 && p.targetK < 1.0) p.targetK = 0.9988;
+      else if (p.targetK >= 1.0 && p.targetK < 1.0012) p.targetK = 1.0012;
 
-      // Lerp base values towards targets
-      if (!isLocked('k')) p.currentParams.k = lerp(p.currentParams.k, p.targetK, adjustedAlpha);
+      p.targetZ0_r = Math.max(-1.05, Math.min(1.05, p.targetZ0_r));
+      p.targetZ0_i = Math.max(-1.05, Math.min(1.05, p.targetZ0_i));
+      p.targetZoom = Math.max(0.00012, Math.min(0.0042, p.targetZoom));
+      p.targetDistanceZoom = Math.max(0.14, Math.min(2.85, p.targetDistanceZoom));
+      p.targetSpiralThickness = Math.max(0.55, Math.min(3.0, p.targetSpiralThickness));
+      if (currentParams.spiralHarmonicProportions ?? true) {
+        const harmRatio = 0.85 + (bass * 0.45) + (mid * 0.22);
+        const gapHarm = 0.86 + (treble * 0.48) + ((1 - volume) * 0.16);
+        p.targetSpiralSegmentSize += (harmRatio - p.targetSpiralSegmentSize) * 0.025;
+        p.targetSpiralSegmentGap += (gapHarm - p.targetSpiralSegmentGap) * 0.025;
+      }
+      p.targetSpiralSegmentSize = Math.max(0.35, Math.min(2.8, p.targetSpiralSegmentSize));
+      p.targetSpiralSegmentGap = Math.max(0.35, Math.min(3.2, p.targetSpiralSegmentGap));
+      if (!isLocked('spiralCornerRounding')) {
+        p.targetSpiralCornerRounding = computeAutoHarmonicCornerRoundingTarget(
+          currentParams,
+          { volume, frequency, bass, mid, treble },
+          p.prevVolume,
+          now
+        );
+      }
+      p.prevVolume = volume;
+      const combinedZoom = p.targetZoom * p.targetDistanceZoom;
+      if (combinedZoom < 0.000042) {
+        p.targetDistanceZoom = Math.min(2.85, 0.000042 / p.targetZoom);
+      } else if (combinedZoom > 0.0072) {
+        p.targetDistanceZoom = Math.max(0.14, 0.0072 / p.targetZoom);
+      }
+
+      // Lerp base values towards targets smoothly (sin cruzar lentamente la banda muerta k=1.0)
+      if (!isLocked('k')) {
+        const sameSide = (p.currentParams.k < 1.0 && p.targetK < 1.0) || (p.currentParams.k >= 1.0 && p.targetK >= 1.0);
+        p.currentParams.k = sameSide
+          ? lerp(p.currentParams.k, p.targetK, adjustedAlpha)
+          : p.targetK;
+      }
       if (!isLocked('psi')) p.currentParams.psi = lerpAngle(p.currentParams.psi, p.targetPsi, adjustedAlpha);
       if (!isLocked('z0_r')) p.currentParams.z0_r = lerp(p.currentParams.z0_r, p.targetZ0_r, adjustedAlpha);
       if (!isLocked('z0_i')) p.currentParams.z0_i = lerp(p.currentParams.z0_i, p.targetZ0_i, adjustedAlpha);
       if (!isLocked('baseHue')) p.currentParams.baseHue = lerpAngleDegrees(p.currentParams.baseHue, p.targetHue, adjustedAlpha * 0.5);
-      if (!isLocked('zoom')) p.currentParams.zoom = lerp(p.currentParams.zoom, p.targetZoom, adjustedAlpha * 0.5);
-      if (!isLocked('distanceZoom')) p.currentParams.distanceZoom = lerp(p.currentParams.distanceZoom, p.targetDistanceZoom, adjustedAlpha * 0.5);
-      if (!isLocked('spiralThickness')) p.currentParams.spiralThickness = lerp(p.currentParams.spiralThickness, p.targetSpiralThickness, adjustedAlpha);
+      if (!isLocked('zoom')) p.currentParams.zoom = lerp(p.currentParams.zoom, p.targetZoom, adjustedAlpha * 0.55);
+      if (!isLocked('distanceZoom')) p.currentParams.distanceZoom = lerp(p.currentParams.distanceZoom, p.targetDistanceZoom, adjustedAlpha * 0.55);
+      if (!isLocked('spiralThickness')) p.currentParams.spiralThickness = lerp(p.currentParams.spiralThickness, p.targetSpiralThickness, adjustedAlpha * 0.6);
+      if (!isLocked('spiralCornerRounding')) {
+        const curCorner = p.currentParams.spiralCornerRounding ?? 0;
+        const tgtCorner = Math.max(0, Math.min(1, p.targetSpiralCornerRounding ?? 0));
+        const cornerAlpha = tgtCorner < curCorner
+          ? 0.14
+          : Math.max(0.035, adjustedAlpha * 0.9);
+        const blendedCorner = lerp(curCorner, tgtCorner, cornerAlpha);
+        p.currentParams.spiralCornerRounding = blendedCorner < 0.012 && tgtCorner === 0 ? 0 : blendedCorner;
+      }
+      if (!isLocked('spiralSegmentSize')) p.currentParams.spiralSegmentSize = lerp(p.currentParams.spiralSegmentSize ?? 1, p.targetSpiralSegmentSize, adjustedAlpha * 0.5);
+      if (!isLocked('spiralSegmentGap')) p.currentParams.spiralSegmentGap = lerp(p.currentParams.spiralSegmentGap ?? 1, p.targetSpiralSegmentGap, adjustedAlpha * 0.5);
 
-      // Add pulses to base values for the final output (always finite)
-      const nextK = safeNumber(p.currentParams.k + (isLocked('k') ? 0 : pulseK), DEFAULT_PARAMS.k);
+      // Evolución automática continua de variantes curvas/onduladas del espiral en TODOS los modos automáticos
+      const prevStage = Math.round(p.currentParams.genesisStage ?? -1);
+      const stageChanged = currentParams.autoPilotMode === 'genesis' && Math.round(p.genesisTargetStage) !== prevStage;
+      const modeCooldownMs =
+        currentParams.autoTimeDelayMode === 'custom'
+          ? Math.max(2400, (currentParams.autoTimeDelay || 2) * 1800)
+          : 5200;
+      const existingSpiralModes = Array.isArray(currentParams.spiralResonanceModes) ? currentParams.spiralResonanceModes : [];
+      const needsInitialWave = existingSpiralModes.length === 0;
+      if (
+        !isLocked('spiralResonanceModes') &&
+        (currentParams.sgAutoResonance || currentParams.autoPilotMode === 'genesis') &&
+        (needsInitialWave || stageChanged || now - p.lastModeUpdateTime > modeCooldownMs)
+      ) {
+        p.lastModeUpdateTime = now;
+        let autoWaveSelection: SacredGeometryMode[];
+        if (currentParams.autoPilotMode === 'genesis') {
+          const idx = Math.max(0, Math.min(GENESIS_WAVE_PALETTES.length - 1, Math.round(p.genesisTargetStage || 0)));
+          autoWaveSelection = GENESIS_WAVE_PALETTES[idx];
+        } else {
+          const reg =
+            volume < 0.03
+              ? (['mid', 'bass', 'treble'] as const)[Math.floor(now / Math.max(3000, modeCooldownMs)) % 3]
+              : bass >= mid && bass >= treble
+              ? 'bass'
+              : treble > mid
+              ? 'treble'
+              : 'mid';
+          const pool = SPECTRAL_WAVE_SETS[reg];
+          const phaseIdx = Math.floor(now / Math.max(2800, modeCooldownMs)) % pool.length;
+          if (!needsInitialWave && existingSpiralModes.length >= 2) {
+            // Rotación líquida de 1 variante por ciclo para que las curvas evolucionen con suavidad
+            const nextRot = existingSpiralModes.slice(1, 3);
+            const candidate = pool.find((m) => !nextRot.includes(m)) || pool[phaseIdx];
+            autoWaveSelection = [...nextRot, candidate];
+          } else {
+            autoWaveSelection = [
+              pool[phaseIdx],
+              pool[(phaseIdx + 2) % pool.length],
+              ...(volume > 0.4 ? [pool[(phaseIdx + 4) % pool.length]] : [pool[(phaseIdx + 1) % pool.length]]),
+            ];
+          }
+        }
+        const mergedSpiral = applyModeLocks(autoWaveSelection, existingSpiralModes, 'spiralMode') as SacredGeometryMode[];
+        const changedSpiral =
+          mergedSpiral.length !== existingSpiralModes.length ||
+          mergedSpiral.some((m, i) => existingSpiralModes[i] !== m);
+        if (changedSpiral) {
+          p.currentParams.spiralResonanceModes = mergedSpiral;
+          p.sgModesUpdatedThisFrame = true;
+        }
+        if (
+          currentParams.autoPilotMode === 'genesis' &&
+          currentParams.sacredGeometryEnabled &&
+          currentParams.sgAutoHarmonic &&
+          currentParams.autoRandomMode === 'none' &&
+          !isLocked('sacredGeometryModes')
+        ) {
+          const existingSg = Array.isArray(currentParams.sacredGeometryModes) ? currentParams.sacredGeometryModes : [];
+          const mergedSg = applyModeLocks(autoWaveSelection, existingSg, 'sacredMode') as SacredGeometryMode[];
+          if (mergedSg.length !== existingSg.length || mergedSg.some((m, i) => existingSg[i] !== m)) {
+            p.currentParams.sacredGeometryModes = mergedSg;
+            p.sgModesUpdatedThisFrame = true;
+          }
+        }
+      }
+      p.currentParams.genesisStage = p.genesisTargetStage;
+
+      // Add pulses to base values for the final output (soportando régimen dual k < 1 y k > 1 y profundidad completa)
+      let rawNextK = p.currentParams.k + (isLocked('k') ? 0 : pulseK);
+      if (rawNextK > 0.999 && rawNextK < 1.0) rawNextK = 0.9988;
+      else if (rawNextK >= 1.0 && rawNextK < 1.0011) rawNextK = 1.0012;
+      const nextK = safeNumber(Math.max(0.982, Math.min(1.022, rawNextK)), DEFAULT_PARAMS.k);
       const nextPsi = safeNumber(p.currentParams.psi + (isLocked('psi') ? 0 : pulsePsi), DEFAULT_PARAMS.psi);
       const nextZ0_r = safeNumber(p.currentParams.z0_r + (isLocked('z0_r') ? 0 : pulseZ0_r), DEFAULT_PARAMS.z0_r);
       const nextZ0_i = safeNumber(p.currentParams.z0_i + (isLocked('z0_i') ? 0 : pulseZ0_i), DEFAULT_PARAMS.z0_i);
       const nextBaseHue = safeNumber((((p.currentParams.baseHue + (isLocked('baseHue') ? 0 : pulseHue)) % 360) + 360) % 360, DEFAULT_PARAMS.baseHue);
-      const nextZoom = safeNumber(Math.max(0.0001, p.currentParams.zoom + (isLocked('zoom') ? 0 : pulseZoom)), DEFAULT_PARAMS.zoom);
-      const nextDistanceZoom = safeNumber(Math.max(0.01, p.currentParams.distanceZoom + (isLocked('distanceZoom') ? 0 : pulseDistanceZoom)), DEFAULT_PARAMS.distanceZoom);
-      const nextSpiralThickness = safeNumber(Math.max(0.01, p.currentParams.spiralThickness + (isLocked('spiralThickness') ? 0 : pulseSpiralThickness)), DEFAULT_PARAMS.spiralThickness);
+      const nextZoom = safeNumber(Math.max(0.00010, p.currentParams.zoom + (isLocked('zoom') ? 0 : pulseZoom)), DEFAULT_PARAMS.zoom);
+      let nextDistanceZoom = safeNumber(Math.max(0.12, p.currentParams.distanceZoom + (isLocked('distanceZoom') ? 0 : pulseDistanceZoom)), DEFAULT_PARAMS.distanceZoom);
+      if (nextZoom * nextDistanceZoom < 0.000038) {
+        nextDistanceZoom = safeNumber(Math.min(2.85, 0.000038 / nextZoom), DEFAULT_PARAMS.distanceZoom);
+      }
+      const nextSpiralThickness = safeNumber(Math.max(0.65, p.currentParams.spiralThickness + (isLocked('spiralThickness') ? 0 : pulseSpiralThickness)), DEFAULT_PARAMS.spiralThickness);
+      const nextSpiralCornerRounding = safeNumber(Math.max(0, Math.min(1, p.currentParams.spiralCornerRounding ?? 0)), DEFAULT_PARAMS.spiralCornerRounding);
+      const nextSpiralSegmentSize = safeNumber(Math.max(0.2, p.currentParams.spiralSegmentSize ?? 1.0), DEFAULT_PARAMS.spiralSegmentSize);
+      const nextSpiralSegmentGap = safeNumber(Math.max(0.2, p.currentParams.spiralSegmentGap ?? 1.0), DEFAULT_PARAMS.spiralSegmentGap);
 
       // Update lastEmitted so we can detect manual slider drags next frame
       p.lastEmittedK = nextK;
@@ -945,6 +1210,9 @@ const App: React.FC = () => {
       p.lastEmittedZoom = nextZoom;
       p.lastEmittedDistanceZoom = nextDistanceZoom;
       p.lastEmittedSpiralThickness = nextSpiralThickness;
+      p.lastEmittedSpiralCornerRounding = nextSpiralCornerRounding;
+      p.lastEmittedSpiralSegmentSize = nextSpiralSegmentSize;
+      p.lastEmittedSpiralSegmentGap = nextSpiralSegmentGap;
 
       const base = paramsRef.current;
       const next: VisualizerParams = {
@@ -964,6 +1232,9 @@ const App: React.FC = () => {
       if (!isLocked('zoom')) next.zoom = nextZoom;
       if (!isLocked('distanceZoom')) next.distanceZoom = nextDistanceZoom;
       if (!isLocked('spiralThickness')) next.spiralThickness = nextSpiralThickness;
+      if (!isLocked('spiralCornerRounding')) next.spiralCornerRounding = nextSpiralCornerRounding;
+      if (!isLocked('spiralSegmentSize')) next.spiralSegmentSize = nextSpiralSegmentSize;
+      if (!isLocked('spiralSegmentGap')) next.spiralSegmentGap = nextSpiralSegmentGap;
 
       const modesChanged = p.sgModesUpdatedThisFrame;
       if (modesChanged) {
@@ -977,7 +1248,13 @@ const App: React.FC = () => {
       paramsRef.current = next;
 
       const needsVrSync = Boolean(base.vrMode || base.arPortalMode);
-      const shouldSyncUi = modesChanged || needsVrSync;
+      const shouldSyncUi =
+        modesChanged ||
+        needsVrSync ||
+        (controlsVisibleRef.current &&
+          !menuInteractingRef.current &&
+          !menuHoveredRef.current &&
+          now - lastUiSyncTimeRef.current >= 750);
 
       if (shouldSyncUi) {
         lastUiSyncTimeRef.current = now;
@@ -1144,12 +1421,16 @@ const App: React.FC = () => {
         />
       )}
       <div className="absolute inset-0 z-0">
-        <BackgroundLayer params={params} getAudioMetrics={getVisualMetrics} />
+        <BackgroundLayer
+          params={params}
+          getAudioMetrics={getVisualMetrics}
+          spatialStateRef={menuTilt.spatialStateRef}
+        />
         {(params.vrMode || params.arPortalMode) ? (
           <VisualizerVR
             params={params}
             getAudioMetrics={getVisualMetrics}
-            setParams={setParams}
+            setParams={setParamsSynced}
             audioActive={isActive}
             toggleAudio={toggleAudio}
             subscriptionTier={subscriptionTier}
@@ -1157,14 +1438,24 @@ const App: React.FC = () => {
             audioDevices={devices}
             selectedAudioDeviceId={selectedDeviceId}
             onAudioDeviceChange={setSelectedDeviceId}
+            spatialStateRef={menuTilt.spatialStateRef}
           />
         ) : (
           <VisualizerCanvas
             params={params}
             liveParamsRef={paramsRef}
+            spatialStateRef={menuTilt.spatialStateRef}
             getAudioMetrics={getVisualMetrics}
           />
         )}
+        <OmniHolographicLayer
+          params={params}
+          liveParamsRef={paramsRef}
+          spatialStateRef={menuTilt.spatialStateRef}
+          getAudioMetrics={getVisualMetrics}
+          getSpectrumSnapshot={audioAnalyzer.getSpectrumSnapshot}
+          getAudioContext={audioAnalyzer.getAudioContext}
+        />
       </div>
 
       {!EMBED.bg && !(params.vrMode || params.arPortalMode) && params.showIndicators && (
@@ -1198,6 +1489,26 @@ const App: React.FC = () => {
                         'DERIVA'}
               </span>
             </div>
+          )}
+
+          {menuTilt.gyroMode !== 'off' && (
+            <button
+              type="button"
+              onClick={() => setControlsVisible(true)}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full morph-btn-glass text-[11px] font-mono text-cyan-200 pointer-events-auto cursor-pointer shrink-0"
+              title="Modo Espacial / Gyro 3D activo (toca para abrir menú)"
+            >
+              <Compass size={12} className="morph-accent-text shrink-0" />
+              <span>
+                {menuTilt.gyroMode === 'camera'
+                  ? menuTilt.cameraTelemetry.found
+                    ? `Cámara 3D · ${menuTilt.cameraTelemetry.distanceCm}cm`
+                    : 'Cámara 3D'
+                  : menuTilt.gyroMode === 'full3d'
+                  ? 'Espiral 3D'
+                  : 'UI Cristal 3D'}
+              </span>
+            </button>
           )}
 
           {presetsStore.selectedBrain && (
@@ -1259,6 +1570,69 @@ const App: React.FC = () => {
         </div>
       )}
 
+      {!EMBED.bg && menuTilt.gyroMode === 'camera' && (
+        <div
+          className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-25 pointer-events-auto"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {showCameraHudPreview ? (
+            <div className="liquid-panel p-2 w-[164px] sm:w-[192px] rounded-2xl shadow-2xl space-y-1.5">
+              <div className="flex items-center justify-between gap-1 px-0.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      menuTilt.cameraError
+                        ? 'bg-red-400'
+                        : menuTilt.cameraTelemetry.found
+                        ? 'bg-emerald-400 animate-pulse'
+                        : 'bg-amber-300 animate-pulse'
+                    }`}
+                  />
+                  <span className="text-[10px] font-bold text-emerald-100 truncate">
+                    {menuTilt.cameraTelemetry.found
+                      ? `${menuTilt.cameraTelemetry.distanceCm}cm · 3D`
+                      : menuTilt.cameraError
+                      ? 'Error Cám.'
+                      : 'Cámara 3D'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCameraHudPreview(false)}
+                  className="text-slate-300 hover:text-white p-0.5 cursor-pointer"
+                  title="Minimizar vista previa (mantiene seguimiento 3D activo)"
+                >
+                  <X size={12} />
+                </button>
+              </div>
+
+              <FaceMaskPreview
+                stream={menuTilt.cameraStream}
+                faceMaskRef={menuTilt.faceMaskRef}
+                cameraError={menuTilt.cameraError}
+                onRetryCamera={menuTilt.retryCamera}
+                compact
+                aspectClass="aspect-[4/3]"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowCameraHudPreview(true)}
+              className="liquid-bubble px-3 py-1.5 text-[11px] font-bold text-emerald-200 flex items-center gap-1.5 cursor-pointer"
+              title="Mostrar vista previa de Cámara 3D"
+            >
+              <Camera size={13} className="text-emerald-300" />
+              <span>
+                {menuTilt.cameraTelemetry.found
+                  ? `3D · ${menuTilt.cameraTelemetry.distanceCm}cm`
+                  : 'Vista 3D'}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
       {!EMBED.bg && !(params.vrMode) && (
         <>
           {/* Overlay to close menu when clicking outside */}
@@ -1315,7 +1689,7 @@ const App: React.FC = () => {
               <div className="menu-3d-glare rounded-[inherit]" aria-hidden="true" />
               <ControlPanel
                 params={params}
-                setParams={setParams}
+                setParams={setParamsSynced}
                 audioActive={isActive}
                 toggleAudio={toggleAudio}
                 onClose={handleCloseControls}
@@ -1343,6 +1717,24 @@ const App: React.FC = () => {
                 tiltEnabled={menuTilt.tiltEnabled}
                 onRequestGyro={menuTilt.requestGyroPermission}
                 onToggleTilt={menuTilt.toggleTilt}
+                gyroMode={menuTilt.gyroMode}
+                onSetGyroMode={menuTilt.setGyroMode}
+                gyroIntensity={menuTilt.gyroIntensity}
+                onSetGyroIntensity={menuTilt.setGyroIntensity}
+                onRecalibrateGyro={menuTilt.recalibrateGyro}
+                onRetryCamera={menuTilt.retryCamera}
+                cameraActive={menuTilt.cameraActive}
+                cameraStream={menuTilt.cameraStream}
+                cameraBackend={menuTilt.cameraBackend}
+                cameraError={menuTilt.cameraError}
+                availableCameras={menuTilt.availableCameras}
+                selectedCameraId={menuTilt.selectedCameraId}
+                onSelectCamera={menuTilt.setSelectedCameraId}
+                cameraTelemetry={menuTilt.cameraTelemetry}
+                faceMaskRef={menuTilt.faceMaskRef}
+                menuVisible={controlsVisible}
+                getSpectrumSnapshot={audioAnalyzer.getSpectrumSnapshot}
+                getAudioContext={audioAnalyzer.getAudioContext}
               />
             </div>
           </div>

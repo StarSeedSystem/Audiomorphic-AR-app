@@ -78,6 +78,8 @@ export const ONLINE_WINDOW_MS = 12 * 60_000;
 const HEARTBEAT_TTL_MS = 5 * 60_000;
 const VIRTUAL_DEFAULT_BRAIN_PREFIX = 'am-personal-';
 
+import { enrichPresetWithHarmonicStroke } from './harmonicSpiralStroke';
+
 export const ESSENTIALS_FOLDER_NAME = 'Audiomorphic Essentials';
 
 export const DEFAULT_FOLDERS = [
@@ -98,21 +100,28 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     createdAt: 1700000000007,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'rhythmic',
+      autoPilotMode: 'drift',
       autoRandomMode: 'rhythmic',
       autoRandomOnBeat: true,
       autoRandomOnEmotionChange: true,
-      autoEmotionSensitivity: 50,
+      autoEmotionSensitivity: 55,
       autoBeatSensitivity: 65,
-      autoStyleFluidity: 55,
+      autoStyleFluidity: 60,
       autoRandomReactivitySpeed: 60,
-      autoTransitionSmoothness: 70,
+      autoTransitionSmoothness: 75,
       autoRelationshipMode: 'technical',
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.82,
       autoOffscreenFade: true,
       k: 0.992,
       psi: 2.399,
-      sensitivity: 1.5,
+      iter: 1850,
+      zoom: 0.00062,
+      distanceZoom: 0.86,
+      spiralThickness: 1.2,
+      sensitivity: 2.5,
       harmonicColor: true,
+      sgAutoResonance: true,
       sacredGeometryEnabled: true,
       sacredGeometryModes: ['flowerOfLife', 'cymatics', 'goldenSpiral'],
     }),
@@ -121,26 +130,34 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     id: 'essential_dj',
     name: 'Modo DJ',
     description:
-      'Reacción percusiva agresiva con transiciones rápidas en bombos, caídas y drops de música electrónica y mezclas en vivo.',
+      'Reacción percusiva agresiva con transiciones fluidas en bombos, caídas y drops de música electrónica y mezclas en vivo.',
     folder: ESSENTIALS_FOLDER_NAME,
     category: 'rhythmic',
     createdAt: 1700000000006,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'dj',
+      autoPilotMode: 'drift',
       autoRandomMode: 'dj',
       autoRandomOnBeat: true,
       autoRandomOnEmotionChange: true,
       autoEmotionSensitivity: 60,
-      autoBeatSensitivity: 75,
-      autoStyleFluidity: 60,
-      autoRandomReactivitySpeed: 75,
-      autoTransitionSmoothness: 80,
-      autoRelationshipMode: 'rhythmic',
+      autoBeatSensitivity: 70,
+      autoStyleFluidity: 65,
+      autoRandomReactivitySpeed: 65,
+      autoTransitionSmoothness: 82,
+      autoRelationshipMode: 'empathetic',
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.78,
       autoOffscreenFade: true,
-      k: 0.995,
+      k: 0.9945,
       psi: 3.14,
+      iter: 1900,
+      zoom: 0.00058,
+      distanceZoom: 0.82,
+      spiralThickness: 1.35,
+      sensitivity: 4.0,
       harmonicColor: true,
+      sgAutoResonance: true,
       sacredGeometryEnabled: true,
       sacredGeometryModes: ['metatron', 'torus', 'vectorEquilibrium'],
     }),
@@ -155,7 +172,7 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     createdAt: 1700000000005,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'sacred',
+      autoPilotMode: 'harmonic',
       autoRandomMode: 'sacred',
       autoRandomOnBeat: false,
       autoRandomOnEmotionChange: true,
@@ -163,9 +180,16 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
       autoBeatSensitivity: 50,
       autoStyleFluidity: 70,
       autoRelationshipMode: 'empathetic',
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.9,
       autoOffscreenFade: true,
-      k: 1.002,
+      k: 1.006,
       psi: 2.399,
+      iter: 1900,
+      zoom: 0.00048,
+      distanceZoom: 0.72,
+      spiralThickness: 1.15,
+      sgAutoResonance: true,
       sacredGeometryEnabled: true,
       sacredGeometryModes: ['metatron', 'flowerOfLife', 'sriYantra', 'merkaba'],
     }),
@@ -180,16 +204,26 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     createdAt: 1700000000004,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'rainbow',
+      autoPilotMode: 'genesis',
       autoRandomMode: 'rainbow',
       autoRandomOnBeat: true,
       autoRandomOnEmotionChange: true,
       autoEmotionSensitivity: 55,
       autoBeatSensitivity: 60,
+      autoOffscreenFade: true,
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.84,
+      k: 1.0065,
+      psi: 2.399,
+      iter: 1850,
+      zoom: 0.00052,
+      distanceZoom: 0.78,
+      spiralThickness: 1.25,
       baseHue: 180,
       hueRange: 360,
       saturation: 100,
       harmonicColor: true,
+      sgAutoResonance: true,
       sacredGeometryEnabled: true,
       sacredGeometryModes: ['cymatics', 'torus', 'mandala1'],
     }),
@@ -204,14 +238,22 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     createdAt: 1700000000003,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'astral',
+      autoPilotMode: 'genesis',
       autoRandomMode: 'astral',
       autoRandomOnBeat: true,
       autoRandomOnEmotionChange: true,
       autoStyleFluidity: 85,
-      autoRandomReactivitySpeed: 70,
-      k: 0.998,
+      autoRandomReactivitySpeed: 65,
+      autoOffscreenFade: false,
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.86,
+      k: 0.9955,
       psi: 1.57,
+      iter: 1950,
+      zoom: 0.00045,
+      distanceZoom: 0.68,
+      spiralThickness: 1.3,
+      sgAutoResonance: true,
       sacredGeometryEnabled: true,
       sacredGeometryModes: ['quantumWave', 'holographicFractal', 'chakras'],
     }),
@@ -226,15 +268,24 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     createdAt: 1700000000002,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'smart',
+      autoPilotMode: 'harmonic',
       autoRandomMode: 'smart',
       autoRandomOnBeat: true,
       autoRandomOnEmotionChange: true,
-      autoEmotionSensitivity: 50,
-      autoBeatSensitivity: 50,
-      autoStyleFluidity: 50,
+      autoEmotionSensitivity: 55,
+      autoBeatSensitivity: 55,
+      autoStyleFluidity: 60,
       autoRelationshipMode: 'empathetic',
+      autoOffscreenFade: true,
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.85,
       k: 0.994,
+      psi: 2.399,
+      iter: 1800,
+      zoom: 0.00054,
+      distanceZoom: 0.76,
+      spiralThickness: 1.15,
+      sgAutoResonance: true,
       sacredGeometryEnabled: true,
     }),
   },
@@ -248,22 +299,52 @@ export const AUDIOMORPHIC_ESSENTIALS_PRESETS: Preset[] = [
     createdAt: 1700000000001,
     params: JSON.stringify({
       autoPilot: true,
-      autoPilotMode: 'random',
+      autoPilotMode: 'drift',
       autoRandomMode: 'random',
       autoRandomInterval: 10,
       autoRandomOnBeat: false,
       autoRandomOnEmotionChange: false,
+      autoOffscreenFade: true,
+      autoParamRegenMode: 'smooth',
+      autoViscosity: 0.82,
+      k: 1.006,
+      psi: 2.1,
+      iter: 1600,
+      zoom: 0.00118,
+      distanceZoom: 1.42,
+      spiralThickness: 1.1,
     }),
   },
 ];
 
 export const ESSENTIAL_IDS = new Set(AUDIOMORPHIC_ESSENTIALS_PRESETS.map((p) => p.id));
 
+const normalizePresetRecordHarmonics = (item: Preset): Preset => {
+  try {
+    const parsed = typeof item.params === 'string' ? JSON.parse(item.params) : item.params;
+    if (parsed && typeof parsed === 'object') {
+      const enriched = enrichPresetWithHarmonicStroke(parsed, {
+        id: item.id,
+        category: item.category,
+        name: item.name,
+      });
+      return {
+        ...item,
+        params: JSON.stringify(enriched),
+      };
+    }
+  } catch {
+    /* mantener intacto si hay JSON inválido */
+  }
+  return item;
+};
+
 export const mergePresetsWithEssentials = (rawList: Preset[]): Preset[] => {
   const safeList = Array.isArray(rawList) ? rawList : [];
   const filtered = safeList.filter((p) => p && (ESSENTIAL_IDS.has(p.id) || p.folder !== ESSENTIALS_FOLDER_NAME));
-  const userCustom = filtered.filter((p) => !ESSENTIAL_IDS.has(p.id));
-  const orderedEssentials = AUDIOMORPHIC_ESSENTIALS_PRESETS.map((essential) => {
+  const userCustom = filtered.filter((p) => !ESSENTIAL_IDS.has(p.id)).map(normalizePresetRecordHarmonics);
+  const orderedEssentials = AUDIOMORPHIC_ESSENTIALS_PRESETS.map((rawEssential) => {
+    const essential = normalizePresetRecordHarmonics(rawEssential);
     const existing = filtered.find((p) => p.id === essential.id);
     return existing
       ? {
@@ -271,6 +352,7 @@ export const mergePresetsWithEssentials = (rawList: Preset[]): Preset[] => {
           ...existing,
           name: essential.name,
           description: essential.description,
+          params: essential.params,
           folder: ESSENTIALS_FOLDER_NAME,
           category: essential.category,
         }
@@ -385,7 +467,7 @@ export async function registerNeuronHeartbeat(userId: string, force = false): Pr
       capabilities: {
         platform: neuron.platform,
         app: 'Audiomorphic',
-        version: '1.5.1',
+        version: '1.6.0',
         installedApp:
           typeof window !== 'undefined' &&
           (Boolean((window as any).electronAPI) ||

@@ -69,9 +69,9 @@ export interface HardwarePermissionsState {
   fullscreen: boolean;  // Fullscreen API available
 }
 
-export const CURRENT_APP_VERSION = '1.5.1';
-export const CURRENT_BUILD_DATE = '2026-11-22';
-export const CURRENT_NATIVE_CONTAINER = '1.5.1';
+export const CURRENT_APP_VERSION = '1.6.0';
+export const CURRENT_BUILD_DATE = '2026-12-18';
+export const CURRENT_NATIVE_CONTAINER = '1.6.0';
 
 const GITHUB_REPO_URL = 'https://github.com/StarSeedSystem/Audiomorphic-AR-app';
 const GOOGLE_DRIVE_MIRROR = 'https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing';
@@ -82,7 +82,7 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
     version: CURRENT_APP_VERSION,
     installerUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Windows.zip`,
     portableUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Windows.zip`,
-    size: '~148 MB',
+    size: '~161 MB',
     arch: 'x64 & ARM64 Universal',
   },
   macos: {
@@ -90,7 +90,7 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
     version: CURRENT_APP_VERSION,
     arm64DmgUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_macOS_arm64.dmg`,
     intelDmgUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/audiomorphic-mac.zip`,
-    size: '~129 MB',
+    size: '~143 MB',
     arch: 'Apple Silicon (M1/M2/M3/M4) & Intel Universal',
   },
   linux: {
@@ -101,14 +101,14 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
     arm64Url: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Linux_arm64.tar.gz`,
     appImageUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Linux_x64.tar.gz`,
     debUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Linux_x64.tar.gz`,
-    size: '~125 MB (x64 & arm64)',
+    size: '~137 MB (x64 & arm64)',
     arch: 'x64 & ARM64 (ALSA, Pulse & PipeWire)',
   },
   android: {
     name: 'Android (APK Nativo)',
     version: CURRENT_APP_VERSION,
     apkUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}.apk`,
-    size: '~13 MB',
+    size: '~26 MB',
     minSdk: 'Android 8.0+ (Oreo o superior)',
   },
   web: {
@@ -120,6 +120,18 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
 };
 
 export const CHANGELOG_HISTORY: VersionChangelog[] = [
+  {
+    version: '1.6.0',
+    date: '2026-12-18',
+    type: 'native_required',
+    title: 'Giroscopios Nativos 3D en 3 Modos, Portal Espacial, Redondeo Armónico de Esquinas y Campo Holográfico OmniFrecuencias',
+    notes: [
+      'Nuevo Sistema de Perspectiva y Giroscopio 3D en 3 Modos con integración nativa por sistema operativo: 1. Cristal 3D en Interfaz, 2. Portal 3D de Espiral + Todas las Capas anclado a los 4 márgenes de pantalla (frustum Kooima off-axis) y 3. Seguimiento Espacial 3D por Cámara con malla holográfica facial en vivo.',
+      'Integración de sensores nativos para cada dispositivo: puente IMU de alta frecuencia (`SensorManager` + `HIGH_SAMPLING_RATE_SENSORS` sin bloqueo de cardán) en Android, CoreMotion en iOS/iPadOS, binario universal Apple Vision + OSC `appletd` en macOS, sensores genéricos W3C HID/IIO en Windows/Linux y motor MediaPipe 3D 100% offline incluido.',
+      'Geometría de espiral de líneas rectas con redondeo selectivo de las puntas de las esquinas (`spiralCornerRounding`) en momentos armónicos consonantes y variaciones sonoras, más modo creativo de puntos armónicos.',
+      'Nueva capa experimental independiente Campo Holográfico de Frecuencias (ecuación compleja de OmniFrecuencias con octava óptica en nanómetros, heterodino Tartini Δf y profundidad 3D automática y reactiva hacia el fondo).',
+    ],
+  },
   {
     version: '1.5.1',
     date: '2026-11-22',
@@ -332,10 +344,12 @@ export const useAppUpdate = () => {
     }
   };
 
-  // Request Camera explicitly for AR modes
+  // Request Camera explicitly for 3D Spatial & AR modes
   const requestCameraAccess = async (): Promise<boolean> => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const stream = await navigator.mediaDevices
+        .getUserMedia({ video: { facingMode: 'user' } })
+        .catch(() => navigator.mediaDevices.getUserMedia({ video: true }));
       stream.getTracks().forEach((t) => t.stop());
       refreshPermissions();
       return true;

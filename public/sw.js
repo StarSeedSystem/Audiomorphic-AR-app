@@ -2,7 +2,7 @@
    - network-first para navegación (HTML): siempre intenta red, cae a caché offline
    - cache-first para estáticos del propio origen (js/css/img/fonts/wasm)
    - NUNCA cachea /api/, Supabase ni esquemas no HTTP(S) */
-const CACHE = 'audiomorphic-v1.5.1-web';
+const CACHE = 'audiomorphic-v1.6.0-web';
 const CORE = ['./', './index.html', './manifest.webmanifest', './favicon.ico'];
 
 self.addEventListener('install', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('activate', (e) => {
 });
 
 function isStatic(url) {
-  return /\.(?:css|js|mjs|png|jpg|jpeg|webp|svg|gif|ico|woff2?|ttf|otf|wasm|glb|gltf|hdr)$/i.test(url.pathname);
+  return /\.(?:css|js|mjs|png|jpg|jpeg|webp|svg|gif|ico|woff2?|ttf|otf|wasm|task|tflite|glb|gltf|hdr)$/i.test(url.pathname);
 }
 
 self.addEventListener('fetch', (event) => {

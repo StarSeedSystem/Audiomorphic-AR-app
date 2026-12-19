@@ -63,6 +63,7 @@ export function useDeviceTilt(intensity: number = 22): DeviceTilt {
       const baseBeta = 45;
       const diffBeta = Math.max(-35, Math.min(35, e.beta - baseBeta));
 
+      // Estabilización de perspectiva frente al dispositivo
       const rotY = (clampedGamma / 45) * intensity;
       const rotX = (-diffBeta / 35) * intensity;
 
@@ -77,11 +78,28 @@ export function useDeviceTilt(intensity: number = 22): DeviceTilt {
       };
     };
 
+    // Puente IMU nativo Android si está disponible en el APK (complementa `deviceorientation` para tarjetas 4D)
+    let androidPollId: number | null = null;
+    const androidImu = typeof window !== 'undefined' ? (window as any).AndroidSpatialSensors : null;
+    if (androidImu && typeof androidImu.isAvailable === 'function' && androidImu.isAvailable()) {
+      const pollImu = () => {
+        if (androidImu.isActive()) {
+          handleOrientation({
+            beta: Number(androidImu.getBeta()),
+            gamma: Number(androidImu.getGamma()),
+          } as DeviceOrientationEvent);
+        }
+        androidPollId = requestAnimationFrame(pollImu);
+      };
+      androidPollId = requestAnimationFrame(pollImu);
+    }
+
     if (typeof window !== 'undefined' && window.DeviceOrientationEvent) {
       window.addEventListener('deviceorientation', handleOrientation, true);
     }
 
     return () => {
+      if (androidPollId !== null) cancelAnimationFrame(androidPollId);
       if (typeof window !== 'undefined' && window.DeviceOrientationEvent) {
         window.removeEventListener('deviceorientation', handleOrientation, true);
       }
@@ -98,8 +116,9 @@ export function useDeviceTilt(intensity: number = 22): DeviceTilt {
       const normX = (x / rect.width) * 2 - 1; // -1 to +1
       const normY = (y / rect.height) * 2 - 1; // -1 to +1
 
-      const rotY = normX * intensity;
-      const rotX = -normY * intensity;
+      // Perspectiva off-axis para puntero: cursor a la derecha (+normX) -> rotateY(-); arriba (-normY) -> rotateX(-)
+      const rotY = -normX * intensity;
+      const rotX = normY * intensity;
 
       const glareX = (x / rect.width) * 100;
       const glareY = (y / rect.height) * 100;

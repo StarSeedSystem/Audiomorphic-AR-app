@@ -1,6 +1,20 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { VisualizerParams, SacredGeometryMode, SacredGeometrySettings, DEFAULT_PARAMS, AutoPilotMode, BackgroundMode, GeometryInfo, SubscriptionTier } from '../types';
-import { Activity, Zap, Maximize, Minimize, RotateCw, Palette, Target, Music, BrainCircuit, Wind, Droplets, Waves, Shuffle, Sprout, Glasses, Download, X, RotateCcw, Save, Upload, Heart, Lock, Unlock, LogIn, LogOut, User, Star, Cloud, Trash2, Info, ChevronUp, ChevronDown, Volume2, Folder, FolderPlus, FolderOpen, Filter, ArrowUpDown, Plus, Bookmark, ExternalLink, Search, Sparkles, Check, Play, Cpu, RefreshCw, HardDrive, WifiOff, Compass, Globe, Radio } from 'lucide-react';
+import ReactDOM from 'react-dom';
+import { VisualizerParams, SacredGeometryMode, SacredGeometrySettings, DEFAULT_PARAMS, AutoPilotMode, BackgroundMode, GeometryInfo, SubscriptionTier, SpiralRenderMode, SpiralDotPattern, SpiralDotShape, OmniGeometryMode, OmniColorMode } from '../types';
+import { Activity, Zap, Maximize, Minimize, RotateCw, Palette, Target, Music, BrainCircuit, Wind, Droplets, Waves, Shuffle, Sprout, Glasses, Download, X, RotateCcw, Save, Upload, Heart, Lock, Unlock, LogIn, LogOut, User, Star, Cloud, Trash2, Info, ChevronUp, ChevronDown, Volume2, Folder, FolderPlus, FolderOpen, Filter, ArrowUpDown, Plus, Bookmark, ExternalLink, Search, Sparkles, Check, Play, Cpu, RefreshCw, HardDrive, WifiOff, Compass, Globe, Radio, Camera, Layers } from 'lucide-react';
+import { GyroSpatialMode } from '../lib/spatialDepthEngine';
+import { FaceMaskSnapshot, SpatialVisionBackend } from '../lib/universalFace3DTracker';
+import FaceMaskPreview from './FaceMaskPreview';
+import { computeAutoHarmonicStrokeTargets, enrichPresetWithHarmonicStroke } from '../lib/harmonicSpiralStroke';
+import {
+  createOmniFieldRuntimeState,
+  extractOmniSpectralResonance,
+  computeOpticalOctaveHsl,
+  renderOmniHolographicField,
+  OmniSpectralResonance,
+} from '../lib/omniHolographicField';
+import { computeAdaptiveDepthProfile } from '../lib/spatialDepthEngine';
+import type { SpectrumSnapshot } from '../hooks/useAudioAnalyzer';
 import { useAuth } from '../contexts/AuthContext';
 import { isInstalledApp } from '../utils/platform';
 import { DEFAULT_PRESETS } from '../lib/defaultPresets';
@@ -15,6 +29,14 @@ import ProfileMenu from './ProfileMenu';
 import LiquidSelect from './LiquidSelect';
 import LiquidSlider from './LiquidSlider';
 import StarSeedSymbol from './StarSeedSymbol';
+
+const normalizeDiscreteNumericParam = (k: keyof VisualizerParams, val: number): number => {
+  if (k === 'rootNote') return (((Math.round(val) % 12) + 12) % 12);
+  if (k === 'iter') return Math.max(10, Math.round(val));
+  if (k === 'genesisStage') return Math.max(0, Math.min(6, Math.round(val)));
+  if (k === 'omniPointCount') return Math.max(400, Math.min(6000, Math.round(val)));
+  return val;
+};
 
 export const AUTO_MODE_LABELS: Record<string, string> = {
   rhythmic: 'Ritmos Musicales',
@@ -57,6 +79,37 @@ interface ControlPanelProps {
   tiltEnabled?: boolean;
   onRequestGyro?: () => Promise<boolean> | void;
   onToggleTilt?: () => void;
+  gyroMode?: GyroSpatialMode;
+  onSetGyroMode?: (mode: GyroSpatialMode) => Promise<boolean> | void;
+  gyroIntensity?: number;
+  onSetGyroIntensity?: (intensity: number) => void;
+  onRecalibrateGyro?: () => void;
+  onRetryCamera?: () => Promise<boolean> | void;
+  cameraActive?: boolean;
+  cameraStream?: MediaStream | null;
+  cameraBackend?: SpatialVisionBackend;
+  cameraError?: string | null;
+  availableCameras?: MediaDeviceInfo[];
+  selectedCameraId?: string;
+  onSelectCamera?: (deviceId: string) => void;
+  cameraTelemetry?: {
+    found: boolean;
+    personOnly: boolean;
+    distanceCm: number;
+    xCm: number;
+    yCm: number;
+    normImgX?: number;
+    normImgY?: number;
+    pitchDeg: number;
+    yawDeg: number;
+    rollDeg: number;
+    viewAngleXDeg: number;
+    viewAngleYDeg: number;
+  };
+  faceMaskRef?: React.MutableRefObject<FaceMaskSnapshot>;
+  menuVisible?: boolean;
+  getSpectrumSnapshot?: (outFreq?: Uint8Array, outTime?: Uint8Array) => SpectrumSnapshot;
+  getAudioContext?: () => AudioContext | null;
 }
 
 const SACRED_GEOMETRY_OPTIONS = [
@@ -112,9 +165,149 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
   tiltEnabled = true,
   onRequestGyro,
   onToggleTilt,
+  gyroMode = 'ui',
+  onSetGyroMode,
+  gyroIntensity = 1.25,
+  onSetGyroIntensity,
+  onRecalibrateGyro,
+  onRetryCamera,
+  cameraActive = false,
+  cameraStream = null,
+  cameraBackend = 'idle',
+  cameraError = null,
+  availableCameras = [],
+  selectedCameraId = '',
+  onSelectCamera,
+  cameraTelemetry,
+  faceMaskRef,
+  menuVisible = true,
+  getSpectrumSnapshot,
+  getAudioContext,
 }) => {
   const { user, login, setAuthModalOpen, logout, createStripeCheckout } = useAuth();
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showGyroPopover, setShowGyroPopover] = useState(false);
+  const [gyroPopoverPos, setGyroPopoverPos] = useState<{ top: number; left: number; width: number }>({
+    top: 64,
+    left: 16,
+    width: 348,
+  });
+  const gyroBtnRef = useRef<HTMLButtonElement | null>(null);
+  const gyroPopoverRef = useRef<HTMLDivElement | null>(null);
+  const omniUiStateRef = useRef(createOmniFieldRuntimeState());
+  const omniMiniStateRef = useRef(createOmniFieldRuntimeState());
+  const omniMiniCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const omniUiBufRef = useRef<Uint8Array>(new Uint8Array(1024));
+  const [omniResonanceUi, setOmniResonanceUi] = useState<OmniSpectralResonance>(() =>
+    createOmniFieldRuntimeState().lastSnapshot
+  );
+
+  // Cerrar la ventana del Gyro automáticamente cuando se cierra el menú principal
+  useEffect(() => {
+    if (!menuVisible && showGyroPopover) {
+      setShowGyroPopover(false);
+    }
+  }, [menuVisible, showGyroPopover]);
+
+  // Telemetría de frecuencias sintonizadas para el panel experimental OmniFrecuencias
+  useEffect(() => {
+    if (!menuVisible || !params.omniFieldEnabled) return;
+    const updateOmniReadout = () => {
+      const snap = getSpectrumSnapshot ? getSpectrumSnapshot(omniUiBufRef.current) : null;
+      const ctx = getAudioContext ? getAudioContext() : null;
+      const res = extractOmniSpectralResonance(
+        snap ? snap.freq : null,
+        ctx?.sampleRate || 48000,
+        Boolean(snap?.active),
+        paramsRef.current,
+        omniUiStateRef.current,
+        Date.now() * 0.001
+      );
+      setOmniResonanceUi(res);
+    };
+    updateOmniReadout();
+    const id = window.setInterval(updateOmniReadout, 180);
+    return () => window.clearInterval(id);
+  }, [menuVisible, params.omniFieldEnabled, params.omniFreqSource, params.omniBaseFreqHz, params.omniSecondaryFreqHz, getSpectrumSnapshot, getAudioContext]);
+
+  // Vista previa en vivo del campo de puntos dentro del menú
+  useEffect(() => {
+    if (!menuVisible || !params.omniFieldEnabled) return;
+    const canvas = omniMiniCanvasRef.current;
+    if (!canvas) return;
+    let rafId = 0;
+    let t = 0;
+    const drawMini = () => {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const w = canvas.width;
+        const h = canvas.height;
+        t += 0.025;
+        ctx.clearRect(0, 0, w, h);
+        const snap = getSpectrumSnapshot ? getSpectrumSnapshot(omniUiBufRef.current) : null;
+        const audioCtx = getAudioContext ? getAudioContext() : null;
+        const cur = paramsRef.current;
+        const neutralDepth = computeAdaptiveDepthProfile(cur, 0.25, 0.35, undefined, w, h);
+        const miniParams: VisualizerParams = {
+          ...cur,
+          omniFieldEnabled: true,
+          omniPointCount: Math.min(900, Math.round((cur.omniPointCount || 2800) * 0.4)),
+          omniPointSize: Math.max(0.85, (cur.omniPointSize || 1.25) * 0.78),
+        };
+        renderOmniHolographicField(
+          ctx,
+          w,
+          h,
+          miniParams,
+          0.25,
+          0.35,
+          t,
+          neutralDepth,
+          snap ? snap.freq : null,
+          audioCtx?.sampleRate || 48000,
+          Boolean(snap?.active),
+          omniMiniStateRef.current
+        );
+      }
+      rafId = requestAnimationFrame(drawMini);
+    };
+    rafId = requestAnimationFrame(drawMini);
+    return () => cancelAnimationFrame(rafId);
+  }, [menuVisible, params.omniFieldEnabled, getSpectrumSnapshot, getAudioContext]);
+
+  const updateGyroPopoverPos = useCallback(() => {
+    if (!gyroBtnRef.current || typeof window === 'undefined') return;
+    const rect = gyroBtnRef.current.getBoundingClientRect();
+    const margin = 10;
+    const width = Math.min(364, window.innerWidth - margin * 2);
+    const left = Math.max(margin, Math.min(rect.right - width, window.innerWidth - width - margin));
+    const top = Math.min(rect.bottom + 8, window.innerHeight - 120);
+    setGyroPopoverPos({ top, left, width });
+  }, []);
+
+  useEffect(() => {
+    if (!showGyroPopover) return;
+    updateGyroPopoverPos();
+    const handleOutside = (ev: PointerEvent) => {
+      const target = ev.target as Node;
+      if (gyroBtnRef.current?.contains(target)) return;
+      if (gyroPopoverRef.current?.contains(target)) return;
+      setShowGyroPopover(false);
+    };
+    const handleEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setShowGyroPopover(false);
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    window.addEventListener('resize', updateGyroPopoverPos);
+    window.addEventListener('scroll', updateGyroPopoverPos, true);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+      window.removeEventListener('resize', updateGyroPopoverPos);
+      window.removeEventListener('scroll', updateGyroPopoverPos, true);
+    };
+  }, [showGyroPopover, updateGyroPopoverPos]);
   const [selectedSgEditMode, setSelectedSgEditMode] = useState<SacredGeometryMode>('flowerOfLife');
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [showRandomizerMenu, setShowRandomizerMenu] = useState(false);
@@ -193,20 +386,20 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
     if (mode !== 'none') {
       setAutoRandomOnEmotionChange(true);
       
-      // Balance advanced parameters when starting auto-regeneration
+        // Balance advanced parameters when starting auto-regeneration
       setParams(prev => ({
         ...prev,
         autoRandomMode: mode,
         autoRandomOnBeat: true, // Detección de Ritmos seleccionada por predeterminado en modos inteligentes
-        autoTimeDelayMode: (mode === 'rhythmic' || mode === 'astral') ? 'smart' : (Math.random() > 0.5 ? 'smart' : 'custom'),
-        autoTimeDelay: 1 + Math.random() * 4, // 1-5 seconds
+        autoTimeDelayMode: 'smart',
+        autoTimeDelay: 1.5 + Math.random() * 2.5, // 1.5-4 seconds
         autoParamRegenMode: 'smooth', // Always smooth by default so viscosity works
-        autoParamRegenDelay: Math.random() * 3, // 0-3 seconds
-        autoParamRegenBuffer: 20 + Math.random() * 60, // 20-80%
+        autoParamRegenDelay: 0.6 + Math.random() * 1.4,
+        autoParamRegenBuffer: 30 + Math.random() * 40, // 30-70%
         autoOptionSaturationAuto: true,
         autoOptionSaturation: 40 + Math.random() * 40, // 40-80
         autoRelationshipMode: (mode === 'sacred' || mode === 'astral') ? 'empathetic' : (mode === 'rhythmic' ? 'technical' : (Math.random() > 0.5 ? 'empathetic' : 'technical')),
-        autoParamRatioLeveler: (mode === 'sacred' || mode === 'astral') ? 90 : (mode === 'rhythmic' ? 30 : 50),
+        autoParamRatioLeveler: (mode === 'sacred' || mode === 'astral') ? 68 : (mode === 'rhythmic' ? 38 : 52),
         autoOffscreenFade: mode !== 'astral' // Mostly true, false for astral
       }));
       
@@ -217,7 +410,8 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         ...prev,
         autoRandomMode: 'none',
         sgAutoHarmonic: false,
-        sgAutoResonance: false
+        // Mantener Auto-Variación Ondulada activa si el piloto automático sigue encendido
+        sgAutoResonance: prev.autoPilot ? prev.sgAutoResonance : false
       }));
     }
   };
@@ -255,15 +449,22 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
             continue;
           }
 
-          // Geometry parameters are handled by App.tsx for continuous audio reactivity.
-          // We set their target values instantly, and App.tsx will lerp them smoothly.
-          if (k === 'k' || k === 'psi' || k === 'z0_r' || k === 'z0_i' || k === 'baseHue') {
-            // Set the target continuously so it's always up-to-date, App.tsx will lerp towards it.
+          // When AutoPilot is running, delegate continuous visual parameters to App.tsx targets
+          // so ControlPanel tweens and the 60fps pilot loop never fight over zoom/depth/thickness.
+          if (
+            prev.autoPilot &&
+            (k === 'k' || k === 'psi' || k === 'z0_r' || k === 'z0_i' || k === 'baseHue' || k === 'zoom' || k === 'distanceZoom' || k === 'spiralThickness' || k === 'spiralSegmentSize' || k === 'spiralSegmentGap')
+          ) {
             if (k === 'k') next.targetK = targetParams[k] as number;
             if (k === 'psi') next.targetPsi = targetParams[k] as number;
             if (k === 'z0_r') next.targetZ0_r = targetParams[k] as number;
             if (k === 'z0_i') next.targetZ0_i = targetParams[k] as number;
             if (k === 'baseHue') next.targetBaseHue = targetParams[k] as number;
+            if (k === 'zoom') next.targetZoom = targetParams[k] as number;
+            if (k === 'distanceZoom') next.targetDistanceZoom = targetParams[k] as number;
+            if (k === 'spiralThickness') next.targetSpiralThickness = targetParams[k] as number;
+            if (k === 'spiralSegmentSize') next.targetSpiralSegmentSize = targetParams[k] as number;
+            if (k === 'spiralSegmentGap') next.targetSpiralSegmentGap = targetParams[k] as number;
             continue;
           }
           
@@ -271,7 +472,8 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           const startVal = startParams[k];
           
           if (typeof targetVal === 'number' && typeof startVal === 'number') {
-            (next as any)[k] = (startVal as number) + ((targetVal as number) - (startVal as number)) * easeProgress;
+            const interp = (startVal as number) + ((targetVal as number) - (startVal as number)) * easeProgress;
+            (next as any)[k] = normalizeDiscreteNumericParam(k, interp);
           } else if (typeof targetVal === 'string' && targetVal.startsWith('#') && typeof startVal === 'string' && startVal.startsWith('#')) {
             if (progress === 1) {
               (next as any)[k] = targetVal;
@@ -290,7 +492,12 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
               (next as any)[k] = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
             }
           } else if (Array.isArray(targetVal) && Array.isArray(startVal)) {
-            if (progress === 1) {
+            const isColorArray = k === 'bgColors' || targetVal.some((v) => typeof v === 'string' && v.startsWith('#'));
+            if (!isColorArray) {
+              if (progress >= 0.25) {
+                (next as any)[k] = targetVal;
+              }
+            } else if (progress === 1) {
               (next as any)[k] = targetVal;
             } else {
               const newArray = [];
@@ -313,12 +520,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                   newArray.push(tv);
                 }
               }
-              // Deduplicate non-color arrays (like sacredGeometryModes)
-              if (newArray.length > 0 && typeof newArray[0] === 'string' && !newArray[0].startsWith('#')) {
-                (next as any)[k] = [...new Set(newArray)];
-              } else {
-                (next as any)[k] = newArray;
-              }
+              (next as any)[k] = newArray;
             }
           } else {
             if (progress > 0.5) {
@@ -369,171 +571,228 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
 
     const isDJ = mode === 'dj';
 
+    const pickDualK = (inwardMin: number, inwardMax: number, outMin: number, outMax: number, inwardProb = 0.52) =>
+      Math.random() < inwardProb
+        ? inwardMin + Math.random() * (inwardMax - inwardMin)
+        : outMin + Math.random() * (outMax - outMin);
+
+    const pickStraightGeometricPsi = (prevPsi: number, rawDelta: number) => {
+      let candidate = prevPsi + rawDelta;
+      // Evitar ángulos diminutos (< 0.42 rad) cercanos a 0 o 2π que eliminan las líneas rectas y esquinas geométricas
+      const wrapped = Math.atan2(Math.sin(candidate), Math.cos(candidate));
+      if (Math.abs(wrapped) < 0.42) {
+        candidate += (wrapped >= 0 ? 1 : -1) * 0.52;
+      }
+      return candidate;
+    };
+
     const genGeometry = () => {
       if (mode === 'random') {
-        targetParams.k = 0.98 + Math.random() * 0.04;
-        targetParams.psi = Math.random() * Math.PI * 2;
-        targetParams.z0_r = (Math.random() - 0.5) * 2;
-        targetParams.z0_i = (Math.random() - 0.5) * 2;
-        targetParams.iter = Math.floor(500 + Math.random() * 1500);
-        targetParams.zoom = 0.0001 + Math.random() * 0.0099;
-        targetParams.distanceZoom = 0.1 + Math.random() * 4.9;
-        targetParams.spiralThickness = 0.1 + Math.random() * 4.9;
-        
-        // Randomize advanced auto-regeneration settings
-        targetParams.autoTimeDelayMode = Math.random() > 0.5 ? 'smart' : 'custom';
-        targetParams.autoTimeDelay = 1 + Math.random() * 4;
-        targetParams.autoParamRegenMode = Math.random() > 0.5 ? 'instant' : 'custom';
-        targetParams.autoParamRegenDelay = Math.random() * 3;
-        targetParams.autoParamRegenBuffer = 20 + Math.random() * 60;
-        targetParams.autoOptionSaturationAuto = Math.random() > 0.5;
-        targetParams.autoOptionSaturation = 20 + Math.random() * 60;
-        targetParams.autoRelationshipMode = Math.random() > 0.5 ? 'empathetic' : 'technical';
-        targetParams.autoParamRatioLeveler = Math.random() * 100;
-        targetParams.autoOffscreenFade = Math.random() > 0.3;
-      } else if (mode === 'sacred') {
-        targetParams.k = 1.0 + (Math.random() - 0.5) * 0.02; // Very close to 1
-        targetParams.psi = Math.random() * Math.PI * 2;
-        targetParams.z0_r = 0; // Centered
-        targetParams.z0_i = 0;
-        targetParams.iter = 1200 + Math.random() * 800;
-        targetParams.zoom = 0.0005 + Math.random() * 0.0005;
-        targetParams.distanceZoom = 1.0 + Math.random() * 1.0;
-        targetParams.spiralThickness = 0.5 + Math.random() * 1.0;
-        
+        targetParams.k = pickDualK(0.986, 0.9975, 1.0018, 1.013, 0.5);
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, (Math.random() - 0.5) * Math.PI * 1.4);
+        targetParams.z0_r = (Math.random() - 0.5) * 0.18;
+        targetParams.z0_i = (Math.random() - 0.5) * 0.18;
+        targetParams.iter = Math.floor(1300 + Math.random() * 900);
+        targetParams.zoom = 0.00018 + Math.random() * 0.0021;
+        targetParams.distanceZoom = 0.22 + Math.random() * 2.15;
+        targetParams.spiralThickness = 0.75 + Math.random() * 1.75;
+
+        // Smooth auto-regeneration settings without abrupt jumps
         targetParams.autoTimeDelayMode = 'smart';
-        targetParams.autoParamRegenMode = 'instant';
+        targetParams.autoTimeDelay = 1.5 + Math.random() * 2.5;
+        targetParams.autoParamRegenMode = 'smooth';
+        targetParams.autoParamRegenDelay = 0.8 + Math.random() * 1.5;
+        targetParams.autoParamRegenBuffer = 30 + Math.random() * 40;
+        targetParams.autoOptionSaturationAuto = Math.random() > 0.5;
+        targetParams.autoOptionSaturation = 30 + Math.random() * 50;
+        targetParams.autoRelationshipMode = Math.random() > 0.5 ? 'empathetic' : 'technical';
+        targetParams.autoParamRatioLeveler = 35 + Math.random() * 35;
+        targetParams.autoOffscreenFade = Math.random() > 0.2;
+      } else if (mode === 'dj') {
+        // Dedicated Modo DJ geometry: líneas geométricas rectas con punch rítmico y profundidad hacia el fondo
+        targetParams.k = Math.random() < 0.55
+          ? 0.991 + metrics.bass * 0.0065
+          : 1.0035 + metrics.bass * 0.0065 + metrics.mid * 0.0018;
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, (0.25 + metrics.mid * 0.75) * (Math.PI / 2));
+        targetParams.z0_r = metrics.bass > 0.65 ? (Math.random() - 0.5) * (metrics.bass * 0.14) : 0;
+        targetParams.z0_i = metrics.bass > 0.65 ? (Math.random() - 0.5) * (metrics.bass * 0.14) : 0;
+
+        targetParams.autoTimeDelayMode = 'smart';
+        targetParams.autoTimeDelay = 1.5 + Math.random() * 1.5;
+        targetParams.autoParamRegenMode = 'smooth';
+        targetParams.autoParamRegenDelay = 0.8 + Math.random() * 0.8;
+        targetParams.autoParamRegenBuffer = 35 + Math.random() * 25;
+        targetParams.autoOptionSaturationAuto = true;
+        targetParams.autoOptionSaturation = 55 + Math.random() * 25;
+        targetParams.autoRelationshipMode = 'empathetic';
+        targetParams.autoParamRatioLeveler = 40 + Math.random() * 25;
+        targetParams.autoOffscreenFade = true;
+
+        if (mood === 'bass') {
+          targetParams.iter = 1650 + Math.floor(metrics.bass * 500);
+          targetParams.zoom = 0.00055 + (metrics.bass * 0.00125);
+          targetParams.distanceZoom = 1.15 + (metrics.bass * 1.05);
+          targetParams.spiralThickness = 1.25 + (metrics.bass * 0.85);
+        } else if (mood === 'treble') {
+          // Caída profunda hacia el fondo del túnel en pasajes agudos / drops
+          targetParams.iter = 1900 + Math.floor(metrics.treble * 500);
+          targetParams.zoom = 0.00018 + (metrics.treble * 0.00042);
+          targetParams.distanceZoom = 0.25 + (metrics.treble * 0.48);
+          targetParams.spiralThickness = 0.82 + (metrics.treble * 0.45);
+        } else {
+          targetParams.iter = 1750 + Math.floor(metrics.mid * 500);
+          targetParams.zoom = 0.00035 + (metrics.mid * 0.00085);
+          targetParams.distanceZoom = 0.55 + (metrics.mid * 0.85);
+          targetParams.spiralThickness = 1.05 + (metrics.mid * 0.55);
+        }
+      } else if (mode === 'sacred') {
+        targetParams.k = pickDualK(0.993, 0.9978, 1.0018, 1.0068, 0.5);
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, (Math.PI / 4) * (0.5 + metrics.mid * 0.5));
+        targetParams.z0_r = Math.sin(Date.now() / 5000) * 0.02 * metrics.volume;
+        targetParams.z0_i = Math.cos(Date.now() / 5000) * 0.02 * metrics.volume;
+        targetParams.iter = Math.floor(1550 + Math.random() * 550);
+        targetParams.zoom = 0.00022 + Math.random() * 0.0011;
+        targetParams.distanceZoom = 0.32 + Math.random() * 1.45;
+        targetParams.spiralThickness = 0.8 + Math.random() * 0.8;
+
+        targetParams.autoTimeDelayMode = 'smart';
+        targetParams.autoParamRegenMode = 'smooth';
         targetParams.autoOptionSaturationAuto = true;
         targetParams.autoRelationshipMode = 'empathetic';
-        targetParams.autoParamRatioLeveler = 80 + Math.random() * 20; // High balance for sacred
+        targetParams.autoParamRatioLeveler = 48 + Math.random() * 20;
         targetParams.autoOffscreenFade = true;
       } else if (mode === 'rhythmic') {
-        // Intelligent Rhythmic Geometry
-        // Bass drives complexity (k) and zoom stability
-        // Mid drives iteration count (detail)
-        // Treble drives spiral thickness
-        
-        const baseK = 0.98;
-        const kVariation = metrics.bass * 0.019; // 0.98 to 0.999 (keeps it stable but reactive)
-        targetParams.k = baseK + kVariation;
-        
-        // Smooth rotation based on mid frequencies
-        targetParams.psi = prev.psi + (metrics.mid * Math.PI / 4);
-        
-        // Keep strictly centered to avoid disappearing
-        targetParams.z0_r = Math.sin(Date.now() / 3000) * 0.01;
-        targetParams.z0_i = Math.cos(Date.now() / 3000) * 0.01;
-        
-        // Iterations based on overall volume, mid, and song part
-        let baseIter = 800;
-        if (songPart === 'chorus') baseIter = 1200;
-        else if (songPart === 'intro/bridge') baseIter = 500;
-        targetParams.iter = baseIter + Math.floor(metrics.volume * 600) + Math.floor(metrics.mid * 400);
-        
-        // Zoom should be very stable, slightly pulsing with bass
-        targetParams.zoom = 0.0008 - (metrics.bass * 0.0003); // 0.0005 to 0.0008
-        
-        // Distance zoom (camera distance) pulses with bass, pulls back during chorus
-        targetParams.distanceZoom = (songPart === 'chorus' ? 1.5 : 1.2) - (metrics.bass * 0.3); // 0.9 to 1.5
-        
-        // Thickness based on treble (crisp highs = thicker/sharper lines)
-        targetParams.spiralThickness = 0.8 + (metrics.treble * 1.5); // 0.8 to 2.3
+        // Intelligent Rhythmic Geometry con líneas rectas y viaje hacia el fondo
+        targetParams.k = Math.random() < 0.62
+          ? 0.988 + metrics.bass * 0.0095
+          : 1.0028 + metrics.bass * 0.0065;
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, metrics.mid * (Math.PI / 2));
+        targetParams.z0_r = Math.sin(Date.now() / 3000) * (metrics.mid * 0.04);
+        targetParams.z0_i = Math.cos(Date.now() / 3000) * (metrics.treble * 0.04);
+
+        let baseIter = 1200;
+        if (songPart === 'chorus') baseIter = 1550;
+        else if (songPart === 'intro/bridge') baseIter = 1100;
+        targetParams.iter = Math.floor(baseIter + 350 + (metrics.volume * 350) + (metrics.mid * 250));
+
+        const plungePhase = 0.5 - 0.5 * Math.cos(Date.now() / 4200);
+        targetParams.zoom = 0.00020 + (1 - plungePhase) * 0.00095 + metrics.bass * 0.00035;
+        targetParams.distanceZoom = (songPart === 'chorus' ? 1.65 : 0.35 + (1 - plungePhase) * 1.05) - (metrics.bass * 0.18);
+        targetParams.spiralThickness = 0.9 + (metrics.treble * 1.1);
 
         targetParams.autoTimeDelayMode = 'smart';
-        targetParams.autoParamRegenMode = 'instant';
+        targetParams.autoParamRegenMode = 'smooth';
         targetParams.autoOptionSaturationAuto = true;
         targetParams.autoRelationshipMode = 'technical';
-        targetParams.autoParamRatioLeveler = 30 + (metrics.volume * 40); // 30 to 70
+        targetParams.autoParamRatioLeveler = 35 + (metrics.volume * 30);
         targetParams.autoOffscreenFade = true;
       } else if (mode === 'rainbow') {
-        // Rainbow mode: vibrant, fluid, highly reactive to all frequencies
-        targetParams.k = 0.98 + (metrics.mid * 0.04); // Mid frequencies drive the tightness
-        targetParams.psi = prev.psi + (metrics.treble * Math.PI); // Treble drives rotation
-        
-        // Z0 perturbation based on volume
-        targetParams.z0_r = (Math.random() - 0.5) * (metrics.volume * 0.1);
-        targetParams.z0_i = (Math.random() - 0.5) * (metrics.volume * 0.1);
-        
-        targetParams.iter = 1500 + Math.floor(metrics.volume * 1000);
-        targetParams.zoom = 0.0002 + (metrics.bass * 0.0008);
-        targetParams.distanceZoom = 0.5 + (metrics.treble * 2.0);
-        targetParams.spiralThickness = 1.5 + (metrics.bass * 1.5);
+        // Rainbow mode: geometría recta cromática profunda a través de todo el espectro
+        targetParams.k = pickDualK(0.990, 0.9975, 1.0022, 1.0085, 0.48);
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, (0.2 + metrics.treble * 0.8) * (Math.PI / 2));
+
+        targetParams.z0_r = (Math.random() - 0.5) * (metrics.volume * 0.08);
+        targetParams.z0_i = (Math.random() - 0.5) * (metrics.volume * 0.08);
+
+        targetParams.iter = 1600 + Math.floor(metrics.volume * 600);
+        targetParams.zoom = 0.00020 + (metrics.bass * 0.00105) + Math.random() * 0.00035;
+        targetParams.distanceZoom = 0.28 + (metrics.treble * 1.55) + Math.random() * 0.35;
+        targetParams.spiralThickness = 1.05 + (metrics.bass * 1.0);
 
         targetParams.autoTimeDelayMode = 'smart';
-        targetParams.autoParamRegenMode = 'instant';
+        targetParams.autoParamRegenMode = 'smooth';
         targetParams.autoOptionSaturationAuto = true;
         targetParams.autoRelationshipMode = 'empathetic';
-        targetParams.autoParamRatioLeveler = 50 + Math.random() * 50;
+        targetParams.autoParamRatioLeveler = 40 + Math.random() * 28;
         targetParams.autoOffscreenFade = true;
       } else if (mode === 'astral') {
-        // Astral mode: deep, trippy, drifting, metamorphic
-        targetParams.k = 0.98 + (metrics.bass * 0.03); // Bass drives the core shape
-        targetParams.psi = prev.psi + (metrics.volume * Math.PI); // Hyperfluid rotation
-        
-        // Slow astral drifting, perturbed by mid frequencies
-        targetParams.z0_r = Math.sin(Date.now() / 5000) * 0.05 * (1 + metrics.mid);
-        targetParams.z0_i = Math.cos(Date.now() / 5000) * 0.05 * (1 + metrics.mid);
-        
-        targetParams.iter = 1000 + Math.floor(metrics.mid * 1000); // High detail
-        targetParams.zoom = 0.0002 + (metrics.treble * 0.0006); // Deep zoom
-        targetParams.distanceZoom = 0.5 + (metrics.bass * 3.0); // Trippy depth
-        targetParams.spiralThickness = 1.0 + (metrics.volume * 2.0);
+        // Astral mode: túnel geométrico profundo, fluido y metamórfico
+        targetParams.k = Math.random() < 0.58
+          ? 0.990 + metrics.bass * 0.0075
+          : 1.0024 + metrics.bass * 0.0068;
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, (0.25 + metrics.volume * 0.75) * (Math.PI / 2));
+
+        targetParams.z0_r = Math.sin(Date.now() / 5000) * 0.04 * (1 + metrics.mid);
+        targetParams.z0_i = Math.cos(Date.now() / 5000) * 0.04 * (1 + metrics.mid);
+
+        targetParams.iter = 1500 + Math.floor(metrics.mid * 700);
+        targetParams.zoom = 0.00018 + (metrics.treble * 0.00095) + Math.random() * 0.0003;
+        targetParams.distanceZoom = 0.24 + (metrics.bass * 1.75) + Math.random() * 0.35;
+        targetParams.spiralThickness = 0.95 + (metrics.volume * 1.2);
 
         targetParams.autoTimeDelayMode = 'smart';
-        targetParams.autoParamRegenMode = 'smooth'; // Liquid transitions
+        targetParams.autoParamRegenMode = 'smooth';
         targetParams.autoOptionSaturationAuto = true;
         targetParams.autoRelationshipMode = 'empathetic';
-        targetParams.autoParamRatioLeveler = 80 + Math.random() * 20; // High harmony
-        targetParams.autoOffscreenFade = false; // Let it fill the screen
+        targetParams.autoParamRatioLeveler = 42 + Math.random() * 25;
+        targetParams.autoOffscreenFade = false;
       } else {
-        // Smart / DJ / Default modes
-        // Intelligent Geometry based on audio metrics, mood, and song part
-        
-        // K value (spiral tightness): Bass makes it tighter, treble makes it looser
-        const baseK = 1.0;
-        const kVariation = (metrics.bass * 0.02) - (metrics.treble * 0.01);
-        targetParams.k = baseK + kVariation;
-        
-        // Psi (rotation): Mid frequencies drive the rotation target
-        targetParams.psi = prev.psi + (metrics.mid * Math.PI / 2);
-        
-        // Z0 (center perturbation): Bass causes slight off-center shifts, treble keeps it centered
+        // Smart / Default modes
+        targetParams.k = pickDualK(0.991, 0.9975, 1.0025, 1.0085, 0.52);
+        targetParams.psi = pickStraightGeometricPsi(prev.psi, metrics.mid * (Math.PI / 2));
+
         if (metrics.bass > 0.6) {
-           targetParams.z0_r = (Math.random() - 0.5) * (metrics.bass * 0.15);
-           targetParams.z0_i = (Math.random() - 0.5) * (metrics.bass * 0.15);
+          targetParams.z0_r = (Math.random() - 0.5) * (metrics.bass * 0.12);
+          targetParams.z0_i = (Math.random() - 0.5) * (metrics.bass * 0.12);
         } else {
-           targetParams.z0_r = Math.sin(Date.now() / 4000) * 0.02;
-           targetParams.z0_i = Math.cos(Date.now() / 4000) * 0.02;
+          targetParams.z0_r = Math.sin(Date.now() / 4000) * 0.02 * metrics.volume;
+          targetParams.z0_i = Math.cos(Date.now() / 4000) * 0.02 * metrics.volume;
         }
-        
-        // Balance advanced auto-regeneration settings
+
         targetParams.autoTimeDelayMode = 'smart';
         targetParams.autoTimeDelay = 2 + Math.random() * 2;
-        targetParams.autoParamRegenMode = 'custom';
+        targetParams.autoParamRegenMode = 'smooth';
         targetParams.autoParamRegenDelay = 1 + Math.random() * 1.5;
         targetParams.autoParamRegenBuffer = 40 + Math.random() * 20;
         targetParams.autoOptionSaturationAuto = true;
         targetParams.autoOptionSaturation = 50 + Math.random() * 30;
         targetParams.autoRelationshipMode = 'empathetic';
-        targetParams.autoParamRatioLeveler = 40 + Math.random() * 40; // Balanced
+        targetParams.autoParamRatioLeveler = 40 + Math.random() * 28;
         targetParams.autoOffscreenFade = true;
-        
+
         if (mood === 'bass') {
-          targetParams.iter = isDJ ? 1500 + Math.floor(metrics.bass * 1000) : 800 + Math.floor(metrics.bass * 500);
-          targetParams.zoom = isDJ ? 0.0008 + (metrics.bass * 0.0005) : 0.001 + (metrics.bass * 0.001);
-          targetParams.distanceZoom = 1.5 + (metrics.bass * 1.0);
-          targetParams.spiralThickness = 1.5 + (metrics.bass * 1.5);
+          targetParams.iter = 1450 + Math.floor(metrics.bass * 500);
+          targetParams.zoom = 0.00065 + (metrics.bass * 0.00105);
+          targetParams.distanceZoom = 1.15 + (metrics.bass * 0.95);
+          targetParams.spiralThickness = 1.1 + (metrics.bass * 0.65);
         } else if (mood === 'treble') {
-          targetParams.iter = isDJ ? 2500 + Math.floor(metrics.treble * 1500) : 1500 + Math.floor(metrics.treble * 1000);
-          targetParams.zoom = isDJ ? 0.0002 + (metrics.treble * 0.0003) : 0.0005 + (metrics.treble * 0.0005);
-          targetParams.distanceZoom = 0.5 + (metrics.treble * 0.5);
-          targetParams.spiralThickness = 0.2 + (metrics.treble * 0.4);
+          targetParams.iter = 1750 + Math.floor(metrics.treble * 500);
+          targetParams.zoom = 0.00018 + (metrics.treble * 0.00055);
+          targetParams.distanceZoom = 0.26 + (metrics.treble * 0.58);
+          targetParams.spiralThickness = 0.85 + (metrics.treble * 0.5);
         } else {
-          targetParams.iter = isDJ ? 2000 + Math.floor(metrics.mid * 1000) : 1000 + Math.floor(metrics.mid * 800);
-          targetParams.zoom = 0.0008 + (metrics.mid * 0.001);
-          targetParams.distanceZoom = 0.8 + (metrics.mid * 0.4);
-          targetParams.spiralThickness = 0.8 + (metrics.mid * 0.6);
+          targetParams.iter = 1600 + Math.floor(metrics.mid * 500);
+          targetParams.zoom = 0.00038 + (metrics.mid * 0.00085);
+          targetParams.distanceZoom = 0.55 + (metrics.mid * 0.85);
+          targetParams.spiralThickness = 0.95 + (metrics.mid * 0.6);
         }
+      }
+
+      // Proporciones armónicas de trazo (Línea Continua principal y Puntos selectos; sin líneas separadas automáticas)
+      const strokeTargets = computeAutoHarmonicStrokeTargets(mode, metrics, prev, partial);
+      if (strokeTargets.spiralRenderMode && !prev.lockedParams?.includes('spiralRenderMode')) {
+        targetParams.spiralRenderMode = strokeTargets.spiralRenderMode;
+      }
+      if (strokeTargets.spiralDotPattern && !prev.lockedParams?.includes('spiralDotPattern')) {
+        targetParams.spiralDotPattern = strokeTargets.spiralDotPattern;
+      }
+      if (strokeTargets.spiralDotShape && !prev.lockedParams?.includes('spiralDotShape')) {
+        targetParams.spiralDotShape = strokeTargets.spiralDotShape;
+      }
+      if (strokeTargets.spiralRadialTaper !== undefined && !prev.lockedParams?.includes('spiralRadialTaper')) {
+        targetParams.spiralRadialTaper = strokeTargets.spiralRadialTaper;
+      }
+      if (strokeTargets.spiralHarmonicColorShift !== undefined && !prev.lockedParams?.includes('spiralHarmonicColorShift')) {
+        targetParams.spiralHarmonicColorShift = strokeTargets.spiralHarmonicColorShift;
+      }
+      if (!prev.lockedParams?.includes('spiralSegmentSize')) {
+        targetParams.spiralSegmentSize = strokeTargets.spiralSegmentSize;
+      }
+      if (!prev.lockedParams?.includes('spiralSegmentGap')) {
+        targetParams.spiralSegmentGap = strokeTargets.spiralSegmentGap;
+      }
+      if (!prev.lockedParams?.includes('spiralHarmonicProportions')) {
+        targetParams.spiralHarmonicProportions = strokeTargets.spiralHarmonicProportions;
       }
     };
 
@@ -673,6 +932,23 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         return shuffled.slice(0, count);
       };
 
+      const evolveWaveModes = (current: SacredGeometryMode[] | undefined, maxCount: number): SacredGeometryMode[] => {
+        const candidates = selectModes(allSgModes, maxCount);
+        const existing = Array.isArray(current) ? current : [];
+        if (!partial || existing.length === 0) return candidates;
+        // En cambios parciales por pulso/emoción, rota suavemente 1 variante ondulada sin brusquedad
+        const nextSet = new Set(existing.slice(0, maxCount));
+        const incoming = candidates.find((m) => !nextSet.has(m));
+        const result = Array.from(nextSet);
+        if (incoming) {
+          if (result.length >= maxCount) {
+            result.shift();
+          }
+          result.push(incoming);
+        }
+        return result;
+      };
+
       if (mode === 'random') {
         targetParams.sacredGeometryEnabled = Math.random() > 0.5;
         
@@ -681,7 +957,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           
           if (!partial) {
             targetParams.sgAutoHarmonic = Math.random() > 0.5;
-            targetParams.sgAutoResonance = Math.random() > 0.5;
+            targetParams.sgAutoResonance = Math.random() > 0.35;
           }
           const drawModes = ['layers', 'nodes', 'both'] as const;
           targetParams.sgDrawMode = drawModes[Math.floor(Math.random() * drawModes.length)];
@@ -690,16 +966,14 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         
         targetParams.sgGlobalOpacity = Math.random() * 3;
         targetParams.sgGlobalFlowSpeed = (Math.random() - 0.5) * 6;
-        targetParams.sgGlobalAudioReactivity = Math.random() * 5;
+        targetParams.sgGlobalAudioReactivity = 0.8 + Math.random() * 3.8;
         targetParams.sgGlobalViscosity = Math.random() * 3;
         
-        if (!partial) {
-          if (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic) {
-            targetParams.sacredGeometryModes = selectModes(allSgModes, 5);
-          }
-          if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
-            targetParams.spiralResonanceModes = selectModes(allSgModes, 4);
-          }
+        if (!partial && (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic)) {
+          targetParams.sacredGeometryModes = selectModes(allSgModes, 5);
+        }
+        if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
+          targetParams.spiralResonanceModes = evolveWaveModes(prev.spiralResonanceModes, 4);
         }
       } else if (mode === 'sacred') {
         targetParams.sacredGeometryEnabled = true;
@@ -710,23 +984,19 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           targetParams.sgAutoResonance = true;
         }
         
-        if (!partial) {
-          if (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic) {
-            targetParams.sacredGeometryModes = selectModes(allSgModes, 5);
-          }
+        if (!partial && (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic)) {
+          targetParams.sacredGeometryModes = selectModes(allSgModes, 5);
         }
         
         targetParams.sgDrawMode = Math.random() > 0.7 ? 'layers' : 'both'; // Favor both in sacred mode
         targetParams.sgShowNodes = Math.random() > 0.5;
         targetParams.sgGlobalOpacity = 1.5 + Math.random() * 1.5;
         targetParams.sgGlobalFlowSpeed = (Math.random() - 0.5) * 2;
-        targetParams.sgGlobalAudioReactivity = 1.0 + Math.random() * 2.0;
+        targetParams.sgGlobalAudioReactivity = 1.2 + Math.random() * 2.2;
         targetParams.sgGlobalViscosity = 1.5 + Math.random() * 1.5;
         
-        if (!partial) {
-          if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
-            targetParams.spiralResonanceModes = selectModes(allSgModes, 4);
-          }
+        if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
+          targetParams.spiralResonanceModes = evolveWaveModes(prev.spiralResonanceModes, 4);
         }
       } else if (mode === 'rhythmic') {
         targetParams.sacredGeometryEnabled = true;
@@ -737,19 +1007,20 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           targetParams.sgAutoResonance = true;
         }
         
-        if (!partial) {
-          const selectedModes = selectModes(allSgModes, 4);
-          if (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic) targetParams.sacredGeometryModes = selectedModes;
-          if (prev.sgAutoResonance || targetParams.sgAutoResonance) targetParams.spiralResonanceModes = selectedModes;
+        if (!partial && (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic)) {
+          targetParams.sacredGeometryModes = selectModes(allSgModes, 4);
+        }
+        if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
+          targetParams.spiralResonanceModes = evolveWaveModes(prev.spiralResonanceModes, 4);
         }
         
         // Prefer 'both' for higher energy parts of the song
         targetParams.sgDrawMode = (songPart === 'chorus' || metrics.treble > 0.5 || metrics.volume > 0.6) ? 'both' : (Math.random() > 0.5 ? 'both' : 'nodes');
         targetParams.sgShowNodes = true;
-        targetParams.sgGlobalOpacity = (songPart === 'intro/bridge' ? 0.3 : 0.5) + (metrics.volume * 0.5);
-        targetParams.sgGlobalFlowSpeed = (metrics.mid * (songPart === 'chorus' ? 5 : 3)) * (Math.random() > 0.5 ? 1 : -1);
-        targetParams.sgGlobalAudioReactivity = (songPart === 'intro/bridge' ? 0.5 : 1.0) + (metrics.bass * 3.0);
-        targetParams.sgGlobalViscosity = (songPart === 'chorus' ? 0.5 : 0.8) - (metrics.treble * 0.5);
+        targetParams.sgGlobalOpacity = (songPart === 'intro/bridge' ? 0.35 : 0.55) + (metrics.volume * 0.45);
+        targetParams.sgGlobalFlowSpeed = (metrics.mid * (songPart === 'chorus' ? 4 : 2.5)) * (Math.random() > 0.5 ? 1 : -1);
+        targetParams.sgGlobalAudioReactivity = (songPart === 'intro/bridge' ? 0.8 : 1.3) + (metrics.bass * 2.8);
+        targetParams.sgGlobalViscosity = (songPart === 'chorus' ? 0.5 : 0.8) - (metrics.treble * 0.4);
       } else if (mode === 'rainbow') {
         targetParams.sacredGeometryEnabled = true;
         targetParams.sgTheme = 'light';
@@ -759,23 +1030,19 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           targetParams.sgAutoResonance = true;
         }
         
-        if (!partial) {
-          if (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic) {
-            targetParams.sacredGeometryModes = selectModes(allSgModes, 6);
-          }
+        if (!partial && (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic)) {
+          targetParams.sacredGeometryModes = selectModes(allSgModes, 6);
         }
         
         targetParams.sgDrawMode = 'both';
         targetParams.sgShowNodes = true;
         targetParams.sgGlobalOpacity = 2.0 + Math.random() * 1.0;
         targetParams.sgGlobalFlowSpeed = (Math.random() - 0.5) * 6;
-        targetParams.sgGlobalAudioReactivity = 2.5 + Math.random() * 2.5;
+        targetParams.sgGlobalAudioReactivity = 2.2 + Math.random() * 2.5;
         targetParams.sgGlobalViscosity = 1.0 + Math.random() * 2.0;
         
-        if (!partial) {
-          if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
-            targetParams.spiralResonanceModes = selectModes(allSgModes, 4);
-          }
+        if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
+          targetParams.spiralResonanceModes = evolveWaveModes(prev.spiralResonanceModes, 4);
         }
       } else if (mode === 'astral') {
         targetParams.sacredGeometryEnabled = true;
@@ -786,36 +1053,32 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           targetParams.sgAutoResonance = true;
         }
         
-        if (!partial) {
-          if (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic) {
-            targetParams.sacredGeometryModes = selectModes(allSgModes, 6);
-          }
+        if (!partial && (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic)) {
+          targetParams.sacredGeometryModes = selectModes(allSgModes, 6);
         }
         
         targetParams.sgDrawMode = 'both';
         targetParams.sgShowNodes = true;
         targetParams.sgGlobalOpacity = 0.6 + (metrics.volume * 0.4);
         targetParams.sgGlobalFlowSpeed = (metrics.mid * 4) * (Math.random() > 0.5 ? 1 : -1);
-        targetParams.sgGlobalAudioReactivity = 2.0 + (metrics.bass * 2.0);
+        targetParams.sgGlobalAudioReactivity = 2.0 + (metrics.bass * 2.2);
         targetParams.sgGlobalViscosity = 1.0 + (metrics.treble * 1.0); // Hyperfluid
         
-        if (!partial) {
-          if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
-            targetParams.spiralResonanceModes = selectModes(allSgModes, 5);
-          }
+        if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
+          targetParams.spiralResonanceModes = evolveWaveModes(prev.spiralResonanceModes, 5);
         }
       } else {
         targetParams.sacredGeometryEnabled = isDJ ? true : Math.random() > 0.2;
         targetParams.sgTheme = mood === 'bass' ? 'dark' : (mood === 'treble' ? 'light' : (Math.random() > 0.5 ? 'light' : 'dark'));
         
         if (!partial) {
-          targetParams.sgAutoHarmonic = mode === 'smart' ? true : Math.random() > 0.3;
-          targetParams.sgAutoResonance = mode === 'smart' ? true : Math.random() > 0.3;
+          targetParams.sgAutoHarmonic = mode === 'smart' ? true : Math.random() > 0.25;
+          targetParams.sgAutoResonance = (mode === 'smart' || isDJ) ? true : Math.random() > 0.25;
         }
         
         targetParams.sgGlobalOpacity = isDJ ? 0.7 + Math.random() * 0.3 : 0.4 + Math.random() * 0.6;
         targetParams.sgGlobalFlowSpeed = isDJ ? 1.5 + Math.random() * 2.0 : 0.5 + Math.random() * 1.5;
-        targetParams.sgGlobalAudioReactivity = isDJ ? 2.0 + Math.random() * 4.0 : 0.5 + Math.random() * 2;
+        targetParams.sgGlobalAudioReactivity = isDJ ? 2.0 + Math.random() * 3.0 : 0.9 + Math.random() * 2.0;
         targetParams.sgGlobalViscosity = Math.random();
         
         // Favorite 'both' (60% probability) or vary according to energy
@@ -832,13 +1095,11 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         const maxSg = isDJ ? 6 : 4;
         const maxSpiral = isDJ ? 5 : 3;
         
-        if (!partial) {
-          if (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic) {
-            targetParams.sacredGeometryModes = selectModes(allSgModes, maxSg);
-          }
-          if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
-            targetParams.spiralResonanceModes = selectModes(allSgModes, maxSpiral);
-          }
+        if (!partial && (prev.sgAutoHarmonic || targetParams.sgAutoHarmonic)) {
+          targetParams.sacredGeometryModes = selectModes(allSgModes, maxSg);
+        }
+        if (prev.sgAutoResonance || targetParams.sgAutoResonance) {
+          targetParams.spiralResonanceModes = evolveWaveModes(prev.spiralResonanceModes, maxSpiral);
         }
       }
     };
@@ -847,65 +1108,87 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
       const apModes: AutoPilotMode[] = isLocked ? ['harmonic', 'genesis'] : ['drift', 'harmonic', 'genesis'];
       if (mode === 'random') {
         if (!isLocked) {
-          targetParams.sensitivity = Math.random() * 5;
-          targetParams.freqRange = 0.1 + Math.random() * 0.9;
-          targetParams.autoSpeed = Math.random() * 2;
-          targetParams.autoViscosity = Math.random();
+          targetParams.sensitivity = 1.5 + Math.random() * 3.5;
+          targetParams.freqRange = 0.2 + Math.random() * 0.8;
+          targetParams.autoSpeed = 0.25 + Math.random() * 0.75;
+          targetParams.autoViscosity = 0.65 + Math.random() * 0.30;
         }
-        targetParams.autoPilot = isLocked ? true : Math.random() > 0.5;
-        targetParams.autoPilotMode = apModes[Math.floor(Math.random() * apModes.length)];
+        targetParams.autoPilot = true;
+        if (!partial) {
+          targetParams.autoPilotMode = apModes[Math.floor(Math.random() * apModes.length)];
+        }
         targetParams.rootNote = Math.floor(Math.random() * 12);
+      } else if (mode === 'dj') {
+        targetParams.sensitivity = 3.5 + Math.random() * 2.5;
+        targetParams.freqRange = 0.5 + Math.random() * 0.5;
+        targetParams.autoPilot = true;
+        targetParams.autoPilotMode = 'drift';
+        targetParams.rootNote = Math.floor(Math.random() * 12);
+        targetParams.autoSpeed = mood === 'treble' ? 0.65 + Math.random() * 0.35 : 0.35 + Math.random() * 0.45;
+        targetParams.autoViscosity = mood === 'treble' ? 0.68 + Math.random() * 0.14 : 0.78 + Math.random() * 0.14;
       } else if (mode === 'sacred') {
-        targetParams.sensitivity = 0.5 + Math.random() * 1.0;
+        targetParams.sensitivity = 0.8 + Math.random() * 1.2;
         targetParams.freqRange = 0.2 + Math.random() * 0.6;
         targetParams.autoPilot = true;
-        targetParams.autoPilotMode = 'harmonic';
+        if (!partial) {
+          targetParams.autoPilotMode = 'harmonic';
+        }
         targetParams.rootNote = Math.floor(Math.random() * 12);
         targetParams.autoSpeed = 0.2 + Math.random() * 0.4;
-        targetParams.autoViscosity = 0.7 + Math.random() * 0.3;
+        targetParams.autoViscosity = 0.75 + Math.random() * 0.2;
       } else if (mode === 'rhythmic') {
         targetParams.sensitivity = (songPart === 'chorus' ? 3.0 : 2.0) + (metrics.volume * 2.0);
         targetParams.freqRange = (songPart === 'intro/bridge' ? 0.3 : 0.5) + (metrics.mid * 0.4);
         targetParams.autoPilot = true;
-        targetParams.autoPilotMode = (songPart === 'chorus' || metrics.bass > 0.7) ? 'genesis' : 'harmonic';
-        
+        if (partial) {
+          targetParams.autoPilotMode = 'drift';
+        } else {
+          targetParams.autoPilotMode = (songPart === 'chorus' || metrics.bass > 0.7) ? 'drift' : 'harmonic';
+        }
+
         // Root note based on baseHue to keep it harmonic
         targetParams.rootNote = Math.floor((targetParams.baseHue || prev.baseHue) / 30) % 12;
-        
-        targetParams.autoSpeed = (songPart === 'chorus' ? 0.5 : 0.2) + (metrics.mid * 1.5);
-        targetParams.autoViscosity = (songPart === 'intro/bridge' ? 0.9 : 0.7) - (metrics.bass * 0.4);
+
+        targetParams.autoSpeed = (songPart === 'chorus' ? 0.45 : 0.25) + (metrics.mid * 0.55);
+        targetParams.autoViscosity = Math.max(0.68, (songPart === 'intro/bridge' ? 0.88 : 0.78) - (metrics.bass * 0.1));
       } else if (mode === 'rainbow') {
-        targetParams.sensitivity = 3.0 + Math.random() * 2.0;
-        targetParams.freqRange = 0.8 + Math.random() * 0.2;
+        targetParams.sensitivity = 2.5 + Math.random() * 2.0;
+        targetParams.freqRange = 0.7 + Math.random() * 0.3;
         targetParams.autoPilot = true;
-        targetParams.autoPilotMode = 'genesis';
+        if (!partial) {
+          targetParams.autoPilotMode = 'genesis';
+        }
         targetParams.rootNote = Math.floor(Math.random() * 12);
-        targetParams.autoSpeed = 1.0 + Math.random() * 2.0;
-        targetParams.autoViscosity = 0.8 + Math.random() * 0.2; // Viscous
+        targetParams.autoSpeed = 0.4 + Math.random() * 0.5;
+        targetParams.autoViscosity = 0.78 + Math.random() * 0.16;
       } else if (mode === 'astral') {
-        targetParams.sensitivity = 3.0 + (metrics.volume * 3.0);
+        targetParams.sensitivity = 2.5 + (metrics.volume * 2.5);
         targetParams.freqRange = 0.6 + (metrics.mid * 0.4);
         targetParams.autoPilot = true;
-        targetParams.autoPilotMode = 'genesis'; // Transcendental
+        if (!partial) {
+          targetParams.autoPilotMode = 'genesis';
+        }
         targetParams.rootNote = Math.floor((targetParams.baseHue || prev.baseHue) / 30) % 12;
-        targetParams.autoSpeed = 0.5 + (metrics.mid * 1.5);
-        targetParams.autoViscosity = 0.8 + (metrics.bass * 0.2); // Smooth, liquid
+        targetParams.autoSpeed = 0.35 + (metrics.mid * 0.55);
+        targetParams.autoViscosity = 0.78 + (metrics.bass * 0.16);
       } else {
-        targetParams.sensitivity = isDJ ? 6 + Math.random() * 4 : 3 + Math.random() * 5;
-        targetParams.freqRange = 0.5 + Math.random() * 1.0;
-        targetParams.autoPilot = isLocked ? true : (isDJ ? true : Math.random() > 0.1);
-        targetParams.autoPilotMode = mode === 'smart' ? 'harmonic' : apModes[Math.floor(Math.random() * apModes.length)];
+        targetParams.sensitivity = 3.0 + Math.random() * 3.0;
+        targetParams.freqRange = 0.5 + Math.random() * 0.5;
+        targetParams.autoPilot = true;
+        if (!partial) {
+          targetParams.autoPilotMode = mode === 'smart' ? 'harmonic' : apModes[Math.floor(Math.random() * apModes.length)];
+        }
         targetParams.rootNote = Math.floor(Math.random() * 12);
-        
+
         if (mood === 'bass') {
-          targetParams.autoSpeed = 0.2 + Math.random() * 0.5;
-          targetParams.autoViscosity = 0.8 + Math.random() * 0.2;
+          targetParams.autoSpeed = 0.25 + Math.random() * 0.4;
+          targetParams.autoViscosity = 0.8 + Math.random() * 0.12;
         } else if (mood === 'treble') {
-          targetParams.autoSpeed = isDJ ? 2.0 + Math.random() * 2.0 : 1.5 + Math.random() * 1.5;
-          targetParams.autoViscosity = 0.1 + Math.random() * 0.3;
+          targetParams.autoSpeed = 0.6 + Math.random() * 0.4;
+          targetParams.autoViscosity = 0.72 + Math.random() * 0.14;
         } else {
-          targetParams.autoSpeed = 0.7 + Math.random() * 0.8;
-          targetParams.autoViscosity = 0.4 + Math.random() * 0.4;
+          targetParams.autoSpeed = 0.45 + Math.random() * 0.45;
+          targetParams.autoViscosity = 0.76 + Math.random() * 0.14;
         }
       }
     };
@@ -1026,7 +1309,8 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
       for (const key in targetParams) {
         const k = key as keyof VisualizerParams;
         if (typeof targetParams[k] === 'number' && typeof prev[k] === 'number') {
-          (targetParams as any)[k] = (prev as any)[k] + ((targetParams as any)[k] - (prev as any)[k]) * fluidityFactor;
+          const blended = (prev as any)[k] + ((targetParams as any)[k] - (prev as any)[k]) * fluidityFactor;
+          (targetParams as any)[k] = normalizeDiscreteNumericParam(k, blended);
         }
       }
     }
@@ -1099,12 +1383,13 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
   useEffect(() => {
     let intervalId: any;
     
-    // Run interval if emotion change is disabled OR if audio is not active (fallback)
+    // Run interval if emotion change is disabled OR if audio is not active (autonomous living fallback)
     if (params.autoRandomMode !== 'none' && (!autoRandomOnEmotionChange || !audioActive)) {
+      const effectiveIntervalSec = !audioActive ? Math.min(autoRandomInterval, 4.5) : autoRandomInterval;
       intervalId = setInterval(() => {
-        // Pass false so that structural changes (like sacred geometry modes) also update
+        // Pass false so that structural changes (depth, curvature & wave modes) also update smoothly
         generateRandomParams(params.autoRandomMode as any, false);
-      }, autoRandomInterval * 1000);
+      }, effectiveIntervalSec * 1000);
     }
 
     return () => {
@@ -1151,10 +1436,10 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           }
         }
 
-        // Beat Detection (Fast, reactive changes)
+        // Beat Detection (Fluid, non-thrashing reactive changes)
         if (params.autoRandomOnBeat) {
           const beatThreshold = 0.7 - (0.5 * beatSensitivityFactor); // 0.2 to 0.7
-          const minCooldown = 1000 - (700 * beatSensitivityFactor); // 300ms to 1000ms cooldown
+          const minCooldown = 1300 - (650 * beatSensitivityFactor); // 650ms to 1300ms cooldown
           
           if (now - beatCooldown > minCooldown) { 
             // Detect beat primarily from bass, fallback to volume
@@ -1337,13 +1622,19 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           if (!isLocked('bgSpeed')) next.bgSpeed = Math.random() * 2;
           if (!isLocked('bgVignetteIntensity')) next.bgVignetteIntensity = Math.random();
           break;
-        case 'baseGeometry':
-          if (!isLocked('k')) next.k = 0.9 + Math.random() * 0.2;
-          if (!isLocked('iter')) next.iter = Math.floor(500 + Math.random() * 1500);
-          if (!isLocked('zoom')) next.zoom = 0.0001 + Math.random() * 0.0099;
-          if (!isLocked('distanceZoom')) next.distanceZoom = 0.1 + Math.random() * 4.9;
-          if (!isLocked('spiralThickness')) next.spiralThickness = 0.1 + Math.random() * 4.9;
+        case 'baseGeometry': {
+          if (!isLocked('k')) next.k = Math.random() < 0.5 ? (0.988 + Math.random() * 0.009) : (1.002 + Math.random() * 0.011);
+          if (!isLocked('iter')) next.iter = Math.floor(1100 + Math.random() * 1100);
+          if (!isLocked('zoom')) next.zoom = 0.00018 + Math.random() * 0.0018;
+          if (!isLocked('distanceZoom')) next.distanceZoom = 0.25 + Math.random() * 2.0;
+          if (!isLocked('spiralThickness')) next.spiralThickness = 0.75 + Math.random() * 2.2;
+          if (!isLocked('spiralRenderMode')) {
+            next.spiralRenderMode = Math.random() < 0.78 ? 'continuous' : 'dots';
+          }
+          if (!isLocked('spiralSegmentSize')) next.spiralSegmentSize = Number((0.55 + Math.random() * 1.75).toFixed(2));
+          if (!isLocked('spiralSegmentGap')) next.spiralSegmentGap = Number((0.55 + Math.random() * 1.95).toFixed(2));
           break;
+        }
         case 'transformation':
           if (!isLocked('psi')) next.psi = Math.random() * Math.PI * 2;
           if (!isLocked('z0_r')) next.z0_r = (Math.random() - 0.5) * 2;
@@ -1601,18 +1892,29 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
       onApplyPreset(preset);
     }
     try {
-      const raw = typeof preset.params === 'string' ? JSON.parse(preset.params) : preset.params;
-      if (raw && typeof raw === 'object') {
+      const rawParsed = typeof preset.params === 'string' ? JSON.parse(preset.params) : preset.params;
+      if (rawParsed && typeof rawParsed === 'object') {
+        const raw = enrichPresetWithHarmonicStroke(rawParsed, {
+          id: preset.id,
+          category: preset.category,
+          name: preset.name,
+        });
         if ((raw as any).sgResonanceModes && !raw.sacredGeometryModes) {
           raw.sacredGeometryModes = (raw as any).sgResonanceModes;
+        }
+        if ((raw as any).sgResonanceModes && (!raw.spiralResonanceModes || raw.spiralResonanceModes.length === 0)) {
+          raw.spiralResonanceModes = (raw as any).sgResonanceModes;
         }
         if (raw.sacredGeometryModes && raw.sacredGeometryModes.length > 0) {
           raw.sacredGeometryEnabled = true;
         }
-        setParams(prev => ({
+        if (raw.autoPilotMode === 'genesis') {
+          raw.sgAutoResonance = true;
+        }
+        setParams(prev => sanitizeVisualizerParams({
           ...prev,
           ...raw
-        }));
+        }, prev));
 
         // Si el preset incluye un modo de regeneración automática, generar valores de inmediato
         if (raw.autoRandomMode && raw.autoRandomMode !== 'none') {
@@ -1733,6 +2035,11 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
       exportData.k = params.k; exportData.iter = params.iter; exportData.zoom = params.zoom;
       exportData.distanceZoom = params.distanceZoom; exportData.psi = params.psi;
       exportData.z0_r = params.z0_r; exportData.z0_i = params.z0_i; exportData.spiralThickness = params.spiralThickness;
+      exportData.spiralCornerRounding = params.spiralCornerRounding;
+      exportData.spiralRenderMode = params.spiralRenderMode;
+      exportData.spiralSegmentSize = params.spiralSegmentSize;
+      exportData.spiralSegmentGap = params.spiralSegmentGap;
+      exportData.spiralHarmonicProportions = params.spiralHarmonicProportions;
     }
     if (presetCategories.colors) {
       exportData.baseHue = params.baseHue; exportData.hueSpeed = params.hueSpeed;
@@ -1793,6 +2100,11 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
       if (json.z0_r !== undefined) importData.z0_r = json.z0_r;
       if (json.z0_i !== undefined) importData.z0_i = json.z0_i;
       if (json.spiralThickness !== undefined) importData.spiralThickness = json.spiralThickness;
+      if (json.spiralCornerRounding !== undefined) importData.spiralCornerRounding = json.spiralCornerRounding;
+      if (json.spiralRenderMode !== undefined) importData.spiralRenderMode = json.spiralRenderMode;
+      if (json.spiralSegmentSize !== undefined) importData.spiralSegmentSize = json.spiralSegmentSize;
+      if (json.spiralSegmentGap !== undefined) importData.spiralSegmentGap = json.spiralSegmentGap;
+      if (json.spiralHarmonicProportions !== undefined) importData.spiralHarmonicProportions = json.spiralHarmonicProportions;
     }
     if (presetCategories.colors) {
       if (json.baseHue !== undefined) importData.baseHue = json.baseHue;
@@ -2098,7 +2410,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         style={{ '--menu-transparency': params.menuTransparency } as React.CSSProperties}
       >
         {/* ROW 1: BALANCED STARSEED OS HEADER */}
-        <div className="px-3 sm:px-6 py-2.5 sm:py-3 border-b border-white/10 flex justify-between items-center bg-black/25 gap-2.5 shrink-0 relative z-10">
+        <div className="crystal-depth-bar px-3 sm:px-6 py-2.5 sm:py-3 border-b border-white/10 flex justify-between items-center bg-black/25 gap-2.5 shrink-0 relative z-10">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 sm:w-10 sm:h-10 starseed-app-squircle p-0.5 shrink-0 flex items-center justify-center">
               <img
@@ -2142,33 +2454,367 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {(gyroSupported || onToggleTilt) && (
+            {(gyroSupported || onToggleTilt || onSetGyroMode) && (
               <button
+                ref={gyroBtnRef}
                 type="button"
+                aria-haspopup="dialog"
+                aria-expanded={showGyroPopover}
                 onClick={() => {
-                  if (needsGyroPermission && onRequestGyro) {
-                    void onRequestGyro();
-                  } else {
-                    onToggleTilt?.();
+                  if (!onSetGyroMode) {
+                    if (needsGyroPermission && onRequestGyro) {
+                      void onRequestGyro();
+                    } else {
+                      onToggleTilt?.();
+                    }
+                    return;
                   }
+                  if (needsGyroPermission && onRequestGyro && (gyroMode === 'ui' || gyroMode === 'full3d')) {
+                    void onRequestGyro();
+                  }
+                  if (!showGyroPopover) {
+                    updateGyroPopoverPos();
+                  }
+                  setShowGyroPopover((prev) => !prev);
                 }}
-                className={`liquid-bubble p-2 sm:px-3 sm:py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  tiltEnabled ? 'morph-accent-text' : 'text-slate-400'
+                className={`liquid-bubble p-2 sm:px-3.5 sm:py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                  gyroMode === 'camera'
+                    ? 'text-emerald-200'
+                    : gyroMode === 'full3d'
+                    ? 'text-cyan-200'
+                    : gyroMode === 'ui'
+                    ? 'morph-accent-text'
+                    : 'text-slate-400'
                 }`}
-                title={
-                  needsGyroPermission
-                    ? 'Activar giroscopio 3D del dispositivo'
-                    : tiltEnabled
-                    ? 'Menú 3D dinámico activado (toca para fijar)'
-                    : 'Activar menú 3D dinámico'
-                }
+                title="Configurar perspectiva 3D por rotación angular o cámara"
               >
-                <Compass size={15} className="shrink-0" />
-                <span className="hidden xl:inline">
-                  {needsGyroPermission ? 'Activar Gyro' : gyroActive ? 'Gyro 3D' : tiltEnabled ? '3D Vivo' : '3D Fijo'}
+                {gyroMode === 'camera' ? (
+                  <Camera size={15} className="shrink-0 text-emerald-300 icon-neon" />
+                ) : gyroMode === 'full3d' ? (
+                  <Layers size={15} className="shrink-0 text-cyan-300 icon-neon" />
+                ) : (
+                  <Compass size={15} className="shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {gyroMode === 'camera'
+                    ? cameraTelemetry?.found
+                      ? `Cámara 3D · ${cameraTelemetry.distanceCm}cm`
+                      : 'Cámara 3D'
+                    : gyroMode === 'full3d'
+                    ? 'Escena 3D'
+                    : gyroMode === 'ui'
+                    ? 'Menú 3D'
+                    : '3D Fijo'}
                 </span>
+                <ChevronDown
+                  size={13}
+                  className={`shrink-0 opacity-75 transition-transform duration-200 ${
+                    showGyroPopover ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
             )}
+
+            {showGyroPopover &&
+              typeof document !== 'undefined' &&
+              ReactDOM.createPortal(
+                <div
+                  ref={gyroPopoverRef}
+                  role="dialog"
+                  aria-label="Perspectiva y Rotación 3D"
+                  style={{
+                    position: 'fixed',
+                    top: gyroPopoverPos.top,
+                    left: gyroPopoverPos.left,
+                    width: gyroPopoverPos.width,
+                    maxHeight: `calc(100dvh - ${gyroPopoverPos.top + 14}px)`,
+                    zIndex: 99999,
+                  }}
+                  className="liquid-panel gyro-3d-floating-window p-3.5 overflow-y-auto custom-scrollbar space-y-3 animate-in fade-in slide-in-from-top-2 text-white"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  {/* Encabezado rediseñado con horizonte angular 3D en vivo */}
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="relative w-9 h-9 rounded-full bg-black/55 border border-white/15 shrink-0 flex items-center justify-center overflow-hidden shadow-inner"
+                        title="Indicador de ángulo y perspectiva en tiempo real"
+                      >
+                        <div className="absolute inset-x-1.5 h-px bg-white/15" />
+                        <div className="absolute inset-y-1.5 w-px bg-white/15" />
+                        <div
+                          className="w-2.5 h-2.5 rounded-full bg-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.9)]"
+                          style={{
+                            transform:
+                              gyroMode === 'off'
+                                ? 'translate3d(0, 0, 0)'
+                                : 'translate3d(calc(var(--crystal-nx, 0) * 10px), calc(var(--crystal-ny, 0) * 10px), 0)',
+                          }}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-extrabold tracking-wide uppercase starseed-text-gradient truncate">
+                            Perspectiva y Rotación 3D
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-300/80 mt-0.5 truncate">
+                          {gyroMode === 'camera'
+                            ? 'Seguimiento espacial por cámara en tiempo real'
+                            : gyroMode === 'off'
+                            ? 'Perspectiva desactivada (plano fijo)'
+                            : gyroActive
+                            ? 'Sensor angular del dispositivo activo'
+                            : needsGyroPermission
+                            ? 'Pulsa un modo para activar el sensor angular'
+                            : 'Rotación angular orgánica y profundidad activa'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onRecalibrateGyro && gyroMode !== 'off' && (
+                        <button
+                          type="button"
+                          onClick={() => onRecalibrateGyro()}
+                          className="morph-btn-glass px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Fijar el ángulo actual como punto neutro"
+                        >
+                          <Target size={11} className="morph-accent-text" />
+                          <span>Centrar</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowGyroPopover(false)}
+                        className="liquid-bubble p-1.5 text-slate-300 hover:text-white cursor-pointer"
+                        aria-label="Cerrar selector de perspectiva"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 3 modos directos de rotación angular y perspectiva */}
+                  <div className="space-y-2">
+                    {/* OPCIÓN 1: Relieve en Menú y Controles */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSetGyroMode?.('ui');
+                      }}
+                      className={`w-full text-left p-2.5 rounded-2xl transition-opacity cursor-pointer flex items-start gap-2.5 ${
+                        gyroMode === 'ui' ? 'morph-tab-active' : 'morph-btn-glass opacity-90 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="p-2 rounded-xl bg-cyan-500/20 border border-cyan-300/35 shrink-0 mt-0.5">
+                        <Sparkles size={15} className="text-cyan-200" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white">
+                            1. Relieve en Menú y Controles
+                          </span>
+                          {gyroMode === 'ui' && (
+                            <span className="text-[9px] px-2 py-0.5 rounded-full bg-cyan-400/25 border border-cyan-300/50 text-cyan-100 font-bold">
+                              Activo
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-200/80 leading-snug mt-0.5">
+                          Inclina suavemente paneles, botones y reflejos de borde según la rotación angular del dispositivo o puntero, manteniendo la escena visual plana.
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* OPCIÓN 2: Profundidad 3D en Espiral y Capas */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSetGyroMode?.('full3d');
+                      }}
+                      className={`w-full text-left p-2.5 rounded-2xl transition-opacity cursor-pointer flex items-start gap-2.5 ${
+                        gyroMode === 'full3d' ? 'morph-tab-active' : 'morph-btn-glass opacity-90 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="p-2 rounded-xl bg-purple-500/20 border border-purple-300/35 shrink-0 mt-0.5">
+                        <Layers size={15} className="text-purple-200" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white">
+                            2. Profundidad 3D en Espiral y Capas
+                          </span>
+                          {gyroMode === 'full3d' && (
+                            <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-400/25 border border-purple-300/50 text-purple-100 font-bold">
+                              Activo
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-200/80 leading-snug mt-0.5">
+                          El túnel de la espiral, las capas geométricas y el fondo siguen naturalmente el ángulo de rotación, adaptando la profundidad al zoom y modo automático.
+                        </p>
+                      </div>
+                    </button>
+
+                    {/* OPCIÓN 3: Seguimiento Espacial por Cámara */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onSetGyroMode?.('camera');
+                      }}
+                      className={`w-full text-left p-2.5 rounded-2xl transition-opacity cursor-pointer flex items-start gap-2.5 ${
+                        gyroMode === 'camera' ? 'morph-tab-active' : 'morph-btn-glass opacity-90 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-300/35 shrink-0 mt-0.5">
+                        <Camera size={15} className="text-emerald-200" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-white">
+                            3. Seguimiento Espacial por Cámara
+                          </span>
+                          {gyroMode === 'camera' && (
+                            <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-400/25 border border-emerald-300/50 text-emerald-100 font-bold">
+                              Activo
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-200/80 leading-snug mt-0.5">
+                          Detecta rostro, distancia Z y desplazamiento lateral frente a la pantalla para proyectar perspectiva volumétrica en vivo en todo el espacio 3D.
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Telemetría en vivo de Cámara 3D cuando la Opción 3 está seleccionada */}
+                  {gyroMode === 'camera' && (
+                    <div className="p-2.5 rounded-2xl bg-black/45 border border-emerald-400/30 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              cameraError
+                                ? 'bg-red-400'
+                                : cameraTelemetry?.found
+                                ? 'bg-emerald-400 animate-pulse'
+                                : cameraActive
+                                ? 'bg-amber-300 animate-pulse'
+                                : 'bg-slate-400'
+                            }`}
+                          />
+                          <span className="text-[11px] font-bold text-emerald-100">
+                            {cameraError
+                              ? 'Cámara bloqueada o no disponible'
+                              : cameraTelemetry?.found
+                              ? cameraTelemetry.personOnly
+                                ? 'Persona detectada en escena'
+                                : 'Rostro y profundidad sincronizados'
+                              : cameraActive
+                              ? 'Buscando rostro frente a pantalla...'
+                              : 'Iniciando seguimiento por cámara...'}
+                          </span>
+                        </div>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-200">
+                          {cameraTelemetry?.found ? 'En vivo' : 'Cámara 3D'}
+                        </span>
+                      </div>
+
+                      {/* Vista previa de Cámara 3D en vivo con máscara facial holográfica */}
+                      <FaceMaskPreview
+                        stream={cameraStream ?? null}
+                        faceMaskRef={faceMaskRef}
+                        cameraError={cameraError}
+                        onRetryCamera={onRetryCamera}
+                        aspectClass="aspect-[16/10]"
+                      />
+
+                      {!cameraError && (
+                        <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
+                          <div className="p-1.5 rounded-xl bg-white/5 border border-white/10">
+                            <div className="text-[9px] text-slate-400">Profundidad Z</div>
+                            <div className="font-bold text-emerald-200">
+                              {cameraTelemetry?.distanceCm ?? 58} cm
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-white/5 border border-white/10">
+                            <div className="text-[9px] text-slate-400">Posición X / Y</div>
+                            <div className="font-bold text-cyan-200">
+                              {(cameraTelemetry?.xCm ?? 0) >= 0 ? '+' : ''}
+                              {cameraTelemetry?.xCm ?? 0} / {(cameraTelemetry?.yCm ?? 0) >= 0 ? '+' : ''}
+                              {cameraTelemetry?.yCm ?? 0}cm
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-white/5 border border-white/10">
+                            <div className="text-[9px] text-slate-400">Ángulo Giro / Cab.</div>
+                            <div className="font-bold text-purple-200">
+                              {cameraTelemetry?.yawDeg ?? 0}° / {cameraTelemetry?.pitchDeg ?? 0}°
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {availableCameras.length > 1 && onSelectCamera && (
+                        <div className="pt-1">
+                          <select
+                            aria-label="Seleccionar cámara para seguimiento 3D"
+                            value={selectedCameraId}
+                            onChange={(e) => onSelectCamera(e.target.value)}
+                            className="liquid-select-native !py-1.5 !text-xs"
+                          >
+                            <option value="">Cámara Frontal Automática</option>
+                            {availableCameras.map((cam, idx) => (
+                              <option key={cam.deviceId} value={cam.deviceId}>
+                                {cam.label || `Cámara ${idx + 1}`}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Control de amplitud angular + botón de fijar/apagar */}
+                  <div className="pt-1 space-y-2 border-t border-white/10">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-slate-200">
+                        Amplitud de Perspectiva
+                      </span>
+                      <span className="font-mono font-bold morph-accent-text">
+                        {Math.round(gyroIntensity * 100)}%
+                      </span>
+                    </div>
+                    <LiquidSlider
+                      value={Math.round(gyroIntensity * 100)}
+                      min={45}
+                      max={160}
+                      step={5}
+                      disabled={gyroMode === 'off'}
+                      onChange={(val) => onSetGyroIntensity?.(val / 100)}
+                    />
+
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onSetGyroMode?.(gyroMode === 'off' ? 'ui' : 'off');
+                        }}
+                        className={`w-full py-1.5 px-3 rounded-full text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+                          gyroMode === 'off' ? 'morph-btn-primary' : 'morph-btn-glass text-slate-300'
+                        }`}
+                      >
+                        <Compass size={12} />
+                        <span>
+                          {gyroMode === 'off'
+                            ? 'Activar Movimiento 3D'
+                            : 'Fijar Vista (Desactivar Giro)'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>,
+                document.body
+              )}
 
             <button
               onClick={toggleAudio}
@@ -2195,7 +2841,10 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
 
             {onClose && (
               <button
-                onClick={onClose}
+                onClick={() => {
+                  setShowGyroPopover(false);
+                  onClose();
+                }}
                 className="liquid-bubble p-2 sm:px-3 sm:py-2 text-red-400 hover:text-red-300 border-red-500/30 cursor-pointer"
                 title="Cerrar Menú"
                 aria-label="Cerrar Menú"
@@ -2207,7 +2856,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         </div>
 
         {/* ROW 2: RESPONSIVE TOOLBAR & AUDIO ROUTING (single scrollable row on mobile, wrapped on desktop) */}
-        <div className="px-2.5 sm:px-5 py-1.5 sm:py-2 border-b border-white/10 bg-black/35 flex flex-nowrap lg:flex-wrap items-center justify-start lg:justify-between gap-2 overflow-x-auto no-scrollbar shrink-0 relative z-10">
+        <div className="crystal-depth-bar px-2.5 sm:px-5 py-1.5 sm:py-2 border-b border-white/10 bg-black/35 flex flex-nowrap lg:flex-wrap items-center justify-start lg:justify-between gap-2 overflow-x-auto no-scrollbar shrink-0 relative z-10">
           {/* Quick Hub & Presets Buttons */}
           <div className="flex flex-nowrap lg:flex-wrap items-center justify-start gap-1.5 sm:gap-2 py-0.5 shrink-0">
             {onOpenLive && (
@@ -2416,112 +3065,145 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                
                <div className="space-y-4">
                   {/* Estado y Control del Modo Automático Activo */}
-                  <div className="space-y-2 mb-4">
-                    <div className={`p-2.5 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                      isAutoModeActive || selectedPresetInfo
-                        ? 'bg-gradient-to-r from-purple-950/60 via-slate-900/60 to-black/80 border-cyan-500/40 shadow-[0_0_15px_rgba(6,182,212,0.15)]'
-                        : 'bg-black/40 border-white/10'
-                    }`}>
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        {/* Switch con diseño idéntico al resto del menú */}
-                        <div 
-                          onClick={handleToggleAutoMode}
-                          className={`liquid-switch shrink-0 cursor-pointer ${isAutoModeActive ? 'active' : ''}`}
-                          title={isAutoModeActive ? "Apagar modo automático" : "Encender modo automático seleccionado"}
-                          role="switch"
-                          aria-checked={isAutoModeActive}
-                        >
-                          <div className="liquid-switch-thumb"></div>
-                        </div>
+                  {(() => {
+                    const cleanedPresetName = (selectedPresetInfo?.name || '')
+                      .replace(/\s*\(Audiomorphic Essentials\)\s*/i, '')
+                      .trim();
+                    const modeLabel =
+                      AUTO_MODE_LABELS[params.autoRandomMode || 'none'] ||
+                      params.autoRandomMode ||
+                      'Apagado';
+                    const activeDisplayName =
+                      cleanedPresetName ||
+                      (isAutoModeActive ? modeLabel : 'Sin preset seleccionado');
+                    const showModeSubtitle =
+                      isAutoModeActive &&
+                      cleanedPresetName !== '' &&
+                      cleanedPresetName.toLowerCase() !== modeLabel.toLowerCase();
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold">
-                              Modo Automático:
-                            </span>
-                            <span className={`text-xs font-bold ${isAutoModeActive ? 'text-cyan-300' : 'text-gray-400'}`}>
-                              {isAutoModeActive 
-                                ? (AUTO_MODE_LABELS[params.autoRandomMode || 'none'] || params.autoRandomMode) 
-                                : 'Apagado'}
-                            </span>
-                            {isAutoModeActive && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-                            )}
-                          </div>
-
-                          {/* Preset Seleccionado Activo */}
-                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                            <span className="text-[11px] font-semibold text-white truncate max-w-[200px] sm:max-w-xs">
-                              {selectedPresetInfo ? selectedPresetInfo.name : 'Preset no seleccionado'}
-                            </span>
-                            {selectedPresetInfo?.isFromLibrary && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                                🌐 De Librería
-                              </span>
-                            )}
-                            {selectedPresetInfo?.isEssential && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                                ✨ Esencial
-                              </span>
-                            )}
-                            {!selectedPresetInfo?.isFromLibrary && selectedPresetInfo?.folder && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-white/10 text-gray-300">
-                                📁 {selectedPresetInfo.folder}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Botones de Acción Superior */}
-                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                        {/* Si es un preset de librería que aún no está guardado, botón directo de guardar */}
-                        {selectedPresetInfo?.isFromLibrary && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveSelectedLibraryPreset(selectedPresetInfo.raw);
-                              handleSaveSelectedLibraryPresetToFolder();
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-purple-600/40 to-cyan-600/40 hover:from-purple-600/60 hover:to-cyan-600/60 text-white border border-cyan-400/50 text-[10px] font-bold transition-colors cursor-pointer flex items-center gap-1 shadow-[0_0_10px_rgba(6,182,212,0.2)]"
-                            title="Guardar este preset de la librería a tu biblioteca"
-                          >
-                            <Bookmark size={11} className="text-cyan-300" />
-                            <span>+ A mi Biblioteca</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedFolder(ESSENTIALS_FOLDER_NAME)}
-                          className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
-                          title="Abrir carpeta Audiomorphic Essentials"
-                        >
-                          <FolderOpen size={11} />
-                          <span>Ver Essentials</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isAutoModeActive) {
-                              generateRandomParams(params.autoRandomMode as any, false);
-                            } else {
-                              handleToggleAutoMode();
-                            }
-                          }}
-                          className={`p-2 sm:p-2.5 rounded-xl border transition-colors flex items-center justify-center cursor-pointer ${
-                            isAutoModeActive 
-                              ? 'bg-purple-500/20 border-purple-500/50 text-purple-300 hover:bg-purple-500/40 shadow-[0_0_15px_rgba(168,85,247,0.3)]' 
-                              : 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/30'
+                    return (
+                      <div className="mb-4">
+                        <div
+                          className={`crystal-depth-card p-3 rounded-2xl border backdrop-blur-md transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            isAutoModeActive || selectedPresetInfo
+                              ? 'bg-gradient-to-br from-slate-900/80 via-purple-950/45 to-cyan-950/35 border-cyan-400/40 shadow-[0_0_24px_rgba(6,182,212,0.14),inset_0_1px_0_rgba(255,255,255,0.08)]'
+                              : 'bg-black/45 border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
                           }`}
-                          title={isAutoModeActive ? 'Regenerar Valores Inmediatos' : 'Encender Modo Automático'}
                         >
-                          <RotateCw size={16} className={isAutoModeActive ? 'animate-spin-slow' : ''} />
-                        </button>
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            {/* Switch principal del Modo Automático */}
+                            <div
+                              onClick={handleToggleAutoMode}
+                              className={`liquid-switch shrink-0 cursor-pointer ${isAutoModeActive ? 'active' : ''}`}
+                              title={isAutoModeActive ? 'Apagar modo automático' : 'Encender modo automático seleccionado'}
+                              role="switch"
+                              aria-checked={isAutoModeActive}
+                            >
+                              <div className="liquid-switch-thumb"></div>
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              {/* Eyebrow + estado */}
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[10px] uppercase tracking-[0.14em] text-white/55 font-bold">
+                                  Modo Automático
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+                                    isAutoModeActive
+                                      ? 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40 shadow-[0_0_10px_rgba(34,211,238,0.18)]'
+                                      : 'bg-white/5 text-slate-400 border-white/10'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      isAutoModeActive ? 'bg-cyan-300 animate-pulse' : 'bg-slate-500'
+                                    }`}
+                                  />
+                                  <span>{isAutoModeActive ? 'Activo' : 'Apagado'}</span>
+                                </span>
+                              </div>
+
+                              {/* Nombre único del preset o modo + una sola insignia de origen */}
+                              <div className="flex items-center gap-2 mt-1 flex-wrap">
+                                <span
+                                  className={`text-sm font-bold tracking-tight truncate max-w-[220px] sm:max-w-xs ${
+                                    isAutoModeActive ? 'text-white' : 'text-white/65'
+                                  }`}
+                                >
+                                  {activeDisplayName}
+                                </span>
+                                {showModeSubtitle && (
+                                  <span className="text-[11px] font-medium text-cyan-300/80">
+                                    · {modeLabel}
+                                  </span>
+                                )}
+                                {selectedPresetInfo?.isFromLibrary ? (
+                                  <span className="text-[9px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-200 border border-purple-400/35 font-semibold">
+                                    🌐 Librería
+                                  </span>
+                                ) : selectedPresetInfo?.isEssential ? (
+                                  <span className="text-[9px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 font-semibold">
+                                    ✨ Esencial
+                                  </span>
+                                ) : selectedPresetInfo?.folder ? (
+                                  <span className="text-[9px] px-2 py-0.5 rounded-full bg-white/10 text-gray-200 border border-white/15 font-semibold">
+                                    📁 {selectedPresetInfo.folder}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Botones de Acción Superior */}
+                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                            {/* Si es un preset de librería que aún no está guardado, botón directo de guardar */}
+                            {selectedPresetInfo?.isFromLibrary && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveSelectedLibraryPreset(selectedPresetInfo.raw);
+                                  handleSaveSelectedLibraryPresetToFolder();
+                                }}
+                                className="morph-btn-primary px-2.5 py-1.5 rounded-xl text-[10px] font-bold cursor-pointer flex items-center gap-1"
+                                title="Guardar este preset de la librería a tu biblioteca"
+                              >
+                                <Bookmark size={11} className="text-white" />
+                                <span>+ A mi Biblioteca</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFolder(ESSENTIALS_FOLDER_NAME)}
+                              className="morph-btn-glass px-2.5 py-1.5 rounded-xl text-cyan-100 text-[10px] font-semibold cursor-pointer flex items-center gap-1"
+                              title="Abrir carpeta Audiomorphic Essentials"
+                            >
+                              <FolderOpen size={11} className="morph-accent-text" />
+                              <span>Ver Essentials</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isAutoModeActive) {
+                                  generateRandomParams(params.autoRandomMode as any, false);
+                                } else {
+                                  handleToggleAutoMode();
+                                }
+                              }}
+                              className={`liquid-bubble p-2 sm:p-2.5 flex items-center justify-center cursor-pointer ${
+                                isAutoModeActive ? 'text-purple-200' : 'text-cyan-200'
+                              }`}
+                              title={isAutoModeActive ? 'Regenerar Valores Inmediatos' : 'Encender Modo Automático'}
+                            >
+                              <RotateCw size={16} className={isAutoModeActive ? 'animate-spin-slow' : ''} />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Presets */}
                   <div className="quantum-glass p-3.5 rounded-2xl border border-white/15">
@@ -3219,7 +3901,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                           return (
                             <div
                               key={preset.id}
-                              className={`group relative rounded-xl p-2.5 sm:p-3 transition-colors duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border ${
+                              className={`crystal-depth-card group relative rounded-xl p-2.5 sm:p-3 transition-colors duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border ${
                                 isSelected
                                   ? 'bg-gradient-to-r from-cyan-950/60 via-slate-900/70 to-purple-950/60 border-cyan-400/60 shadow-[0_0_18px_rgba(6,182,212,0.2)]'
                                   : 'bg-black/45 hover:bg-white/[0.04] border-white/10 hover:border-white/20'
@@ -3765,23 +4447,74 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
 
             {/* Perturbación de Espiral Section */}
             <div className="liquid-section border-emerald-500/30 shadow-[inset_0_0_30px_rgba(16,185,129,0.05)]">
-              <div className="flex justify-between items-center mb-4">
+              <div className="flex justify-between items-center mb-3 gap-2">
                 <h3 className="text-lg font-bold neon-text-emerald flex items-center gap-2">
-                  <Waves className="w-5 h-5 icon-neon-emerald" /> Perturbación de Espiral {!isPremium && <span className="text-[10px] bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/20">MODO LECTURA</span>}
+                  <Waves className="w-5 h-5 icon-neon-emerald" /> Perturbación de Espiral
                 </h3>
-                <div className="flex items-center gap-3">
-                  <button onClick={() => {
-                      randomizeSection('spiralResonance');
-                    }} 
-                    className={`text-emerald-400 hover:text-emerald-300 transition-colors ${isLocked ? 'opacity-50 cursor-not-allowed' : ''}`} 
-                    title="Armonía Aleatoria"
+                <div className="flex items-center gap-2">
+                  {(params.spiralResonanceModes?.length || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setParams((prev) => ({
+                          ...prev,
+                          spiralResonanceModes: [],
+                          sgAutoResonance: false,
+                        }));
+                      }}
+                      className="text-[10px] px-2 py-1 rounded-full bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10 cursor-pointer"
+                      title="Quitar variantes onduladas activas"
+                    >
+                      Limpiar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => randomizeSection('spiralResonance')}
+                    className="text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
+                    title="Armonía Aleatoria de Onda"
                   >
                     <Shuffle size={18} className="icon-neon-emerald" />
                   </button>
                 </div>
               </div>
+
+              {/* Switch directo de Ondulación / Resonancia Automática para la Espiral */}
+              <div className="mb-3 flex justify-between items-center bg-emerald-950/35 p-2.5 rounded-2xl border border-emerald-500/30 gap-2">
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10px] sm:text-xs uppercase tracking-wider text-emerald-200 font-bold block truncate">
+                    Auto-Variación Ondulada de Espiral
+                  </span>
+                  <span className="text-[10px] text-emerald-200/70 block truncate">
+                    Alterna ondas geométricas y respiración 3D con la música
+                  </span>
+                </div>
+                <div
+                  role="switch"
+                  aria-checked={Boolean(params.sgAutoResonance)}
+                  onClick={() => {
+                    const nextVal = !params.sgAutoResonance;
+                    setParams((prev) => {
+                      const hasWaves = (prev.spiralResonanceModes?.length || 0) > 0;
+                      return {
+                        ...prev,
+                        sgAutoResonance: nextVal,
+                        spiralResonanceModes:
+                          nextVal && !hasWaves
+                            ? ['flowerOfLife', 'quantumWave', 'goldenSpiral']
+                            : prev.spiralResonanceModes || [],
+                      };
+                    });
+                  }}
+                  className={`liquid-switch shrink-0 ${params.sgAutoResonance ? 'active-emerald' : ''}`}
+                >
+                  <div className="liquid-switch-thumb" />
+                </div>
+              </div>
+
               {params.sgAutoResonance && renderSaturationLeveler()}
-              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-2 bg-black/40 p-1.5 rounded-2xl border border-emerald-500/20 shadow-inner transition-colors duration-500`}>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-black/40 p-1.5 rounded-2xl border border-emerald-500/20 shadow-inner transition-colors duration-500">
                 {SACRED_GEOMETRY_OPTIONS.map(mode => {
                   const isActive = params.spiralResonanceModes?.includes(mode.id as any);
                   const isLocked = params.lockedParams?.includes(`spiralMode_${mode.id}`);
@@ -3828,10 +4561,238 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                   );
                 })}
               </div>
+
+              {/* Intensidad de Ondulación y Profundidad Directa */}
+              <div className="mt-3.5 pt-3 border-t border-emerald-500/20 space-y-1">
+                <label className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold block mb-2">
+                  Dinámica de Onda y Profundidad
+                </label>
+                {renderControl("Amplitud de Onda", "sgGlobalAudioReactivity", 0.1, 5.0, 0.05, undefined, false, true)}
+                {renderControl("Velocidad de Ondulación", "sgGlobalFlowSpeed", -3.0, 3.0, 0.05, undefined, false, true)}
+                {renderControl("Profundidad de Espiral (Zoom)", "zoom", 0.0002, 0.02, 0.0001, undefined, false, true)}
+                {renderControl("Distancia 3D", "distanceZoom", 0.25, 3.5, 0.02, undefined, false, true)}
+              </div>
             </div>
             </div>
 
             <div className="space-y-4 min-w-0">
+            {/* Capa Experimental Independiente: Campo Holográfico de Frecuencias (OmniFrecuencias) */}
+            <div className="liquid-section border-cyan-500/35 shadow-[inset_0_0_28px_rgba(34,211,238,0.08)]">
+              <div className="flex justify-between items-center mb-3 gap-2">
+                <h3 className="text-base sm:text-lg font-bold flex items-center gap-2 flex-wrap">
+                  <Sparkles className="w-5 h-5 text-cyan-300 icon-neon shrink-0" />
+                  <span className="starseed-text-gradient">Campo Holográfico de Frecuencias</span>
+                  <span className="text-[9px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/35">
+                    Experimental
+                  </span>
+                </h3>
+                <div
+                  role="switch"
+                  aria-checked={Boolean(params.omniFieldEnabled)}
+                  onClick={() => handleChange('omniFieldEnabled', !params.omniFieldEnabled)}
+                  className={`liquid-switch shrink-0 ${params.omniFieldEnabled ? 'active' : ''}`}
+                  title="Activar o desactivar esta capa independiente de puntos sintonizados por frecuencia"
+                >
+                  <div className="liquid-switch-thumb" />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-300/80 mb-3 leading-snug">
+                Capa independiente de puntos complejos por frecuencias reales (Hz) y resonancia heterodina Δf, separada del trazo de la espiral.
+              </p>
+
+              <div className="text-[10px] font-mono text-cyan-200/90 bg-black/45 px-3 py-1.5 rounded-xl border border-cyan-400/20 mb-3 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Zₙ₊₁ = Zₙ · (k · e^iΨ) | Ψ = f·(π/180)·{(params.omniAngleMultiplier ?? 1.0).toFixed(1)}
+                </span>
+                {params.omniFieldEnabled && (
+                  <span className="text-emerald-200 font-bold">
+                    {omniResonanceUi.f1Hz.toFixed(1)} Hz · {omniResonanceUi.noteLabel} · {omniResonanceUi.optical.nm} nm
+                  </span>
+                )}
+              </div>
+
+              {!params.omniFieldEnabled ? (
+                <button
+                  type="button"
+                  onClick={() => handleChange('omniFieldEnabled', true)}
+                  className="w-full py-2 px-3 rounded-2xl morph-btn-glass border border-cyan-400/30 text-xs font-bold text-cyan-200 hover:text-white flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sparkles size={14} className="text-cyan-300" />
+                  <span>Activar Capa de Puntos OmniFrecuencias</span>
+                </button>
+              ) : (
+                <div className="space-y-3.5 animate-in fade-in slide-in-from-top-2 duration-300">
+                  {/* Vista previa holográfica en vivo */}
+                  <div className="relative rounded-2xl overflow-hidden bg-black/80 border border-cyan-400/30 shadow-inner">
+                    <canvas
+                      ref={omniMiniCanvasRef}
+                      width={340}
+                      height={92}
+                      className="w-full h-[92px] block"
+                    />
+                    <div className="absolute bottom-1.5 left-2.5 right-2.5 flex items-center justify-between text-[9px] font-mono pointer-events-none">
+                      <span className="px-2 py-0.5 rounded-full bg-black/65 border border-white/10 text-cyan-200">
+                        {omniResonanceUi.hasLiveSignal ? 'Espectro en vivo' : 'Resonancia armónica base'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-black/65 border border-white/10 text-emerald-200">
+                        Simetría M={omniResonanceUi.symmetryOrder} · {omniResonanceUi.optical.band}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Lectura espectral en vivo: f1, f2, heterodino Δf e intervalo */}
+                  <div className="grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
+                    <div className="p-2 rounded-xl bg-black/40 border border-white/10">
+                      <div className="text-[9px] text-slate-400">Portadora f₁</div>
+                      <div className="font-bold text-cyan-200">{omniResonanceUi.f1Hz.toFixed(1)} Hz</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-black/40 border border-white/10">
+                      <div className="text-[9px] text-slate-400">Armónica f₂</div>
+                      <div className="font-bold text-purple-200">{omniResonanceUi.f2Hz.toFixed(1)} Hz</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-black/40 border border-white/10">
+                      <div className="text-[9px] text-slate-400">Heterodino Δf</div>
+                      <div className="font-bold text-amber-200">{omniResonanceUi.deltaHz.toFixed(1)} Hz</div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/30 border border-white/10 text-[10px]">
+                    <span className="text-slate-300">
+                      Intervalo: <strong className="text-white">{omniResonanceUi.intervalLabel}</strong>
+                    </span>
+                    <span className="text-slate-300">
+                      f₁+f₂: <strong className="text-cyan-200">{omniResonanceUi.sumHz.toFixed(1)} Hz</strong>
+                    </span>
+                  </div>
+
+                  {/* Fuente de Frecuencias */}
+                  <div>
+                    <label className="text-[10px] uppercase tracking-wider text-slate-300 font-bold block mb-1.5">
+                      Origen de Frecuencias (Hz)
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 bg-black/35 p-1 rounded-2xl border border-white/10">
+                      {[
+                        { id: 'liveAudio', label: 'Espectro en Vivo' },
+                        { id: 'manualHz', label: 'Sintonizador Hz' },
+                      ].map((src) => (
+                        <button
+                          key={src.id}
+                          type="button"
+                          onClick={() => handleChange('omniFreqSource', src.id)}
+                          className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold cursor-pointer ${
+                            (params.omniFreqSource || 'liveAudio') === src.id
+                              ? 'morph-tab-active text-white'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {src.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 p-2.5 rounded-2xl bg-black/30 border border-white/10">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: '432 / 369 Hz', f1: 432, f2: 369 },
+                        { label: '528 / 396 Hz', f1: 528, f2: 396 },
+                        { label: 'Quinta 432 / 648', f1: 432, f2: 648 },
+                        { label: 'Áurea φ 432 / 699', f1: 432, f2: 699 },
+                        { label: 'Octava 288 / 576', f1: 288, f2: 576 },
+                        { label: 'Fibonacci 144 / 233', f1: 144, f2: 233 },
+                      ].map((pair) => (
+                        <button
+                          key={pair.label}
+                          type="button"
+                          onClick={() =>
+                            setParams((prev) => ({
+                              ...prev,
+                              omniBaseFreqHz: pair.f1,
+                              omniSecondaryFreqHz: pair.f2,
+                            }))
+                          }
+                          className="liquid-bubble px-2.5 py-1 text-[10px] font-semibold text-cyan-200 hover:text-white cursor-pointer"
+                        >
+                          {pair.label}
+                        </button>
+                      ))}
+                    </div>
+                    {params.omniFreqSource === 'manualHz' && (
+                      <>
+                        {renderControl("Frecuencia Portadora f₁ (Hz)", "omniBaseFreqHz", 20, 1200, 1, undefined, false, true)}
+                        {renderControl("Frecuencia Armónica f₂ (Hz)", "omniSecondaryFreqHz", 20, 1200, 1, undefined, false, true)}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Geometría de puntos emergente & Paleta de matices */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[10px] uppercase tracking-wider text-slate-300 font-bold block mb-1.5">
+                        Geometría por Resonancia
+                      </label>
+                      <LiquidSelect
+                        value={params.omniGeometryMode || 'autoResonance'}
+                        onChange={(val) => handleChange('omniGeometryMode', val as OmniGeometryMode)}
+                        options={[
+                          { value: 'autoResonance', label: 'Adaptativa por Intervalo' },
+                          { value: 'holographicGalaxy', label: 'Galaxia Logarítmica Pura' },
+                          { value: 'harmonicMandala', label: 'Mandala Nodal Armónico' },
+                          { value: 'heterodyneLattice', label: 'Red de Interferencia Δf' },
+                          { value: 'phyllotaxisCymatic', label: 'Filotaxis Cimática φ' },
+                          { value: 'roseHarmonic', label: 'Rosa Polar Armónica' },
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase tracking-wider text-slate-300 font-bold block mb-1.5">
+                        Matices y Tonalidades
+                      </label>
+                      <LiquidSelect
+                        value={params.omniColorMode || 'opticalOctave'}
+                        onChange={(val) => handleChange('omniColorMode', val as OmniColorMode)}
+                        options={[
+                          { value: 'opticalOctave', label: 'Octava Óptica Real (nm)' },
+                          { value: 'cymaticAurora', label: 'Aurora Multitonal' },
+                          { value: 'harmonicIntervals', label: 'Intervalos y Raíz Sonora' },
+                          { value: 'starseedHologram', label: 'Prisma Holográfico' },
+                          { value: 'visualizerSync', label: 'Sincronía con Espiral' },
+                          { value: 'monochromePearl', label: 'Perla Estelar Clásica' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  {renderControl("Cantidad de Puntos", "omniPointCount", 400, 6000, 100, undefined, false, true)}
+                  {renderControl("Tamaño de Puntos", "omniPointSize", 0.35, 3.0, 0.05, undefined, false, true)}
+                  {renderControl("Expansión Campo k", "omniK", 1.0006, 1.008, 0.0002, undefined, false, true)}
+                  {renderControl("Multiplicador Angular Ψ", "omniAngleMultiplier", 0.2, 4.0, 0.1, undefined, false, true)}
+                  {renderControl("Velocidad de Túnel", "omniDepthSpeed", 0.0, 3.0, 0.05, undefined, false, true)}
+                  {renderControl("Fuerza Geométrica", "omniSymmetryInfluence", 0.0, 1.0, 0.05, undefined, false, true)}
+                  {renderControl("Opacidad del Campo", "omniOpacity", 0.1, 1.0, 0.05, undefined, false, true)}
+
+                  <div className="flex justify-between items-center bg-black/25 p-2.5 rounded-2xl border border-white/10 gap-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] sm:text-xs uppercase tracking-wider text-gray-200 font-semibold block truncate">
+                        Filamentos entre Nodos Resonantes
+                      </span>
+                      <span className="text-[10px] text-slate-400 block truncate">
+                        Enlaza armónicos simétricos dentro de la nube de puntos
+                      </span>
+                    </div>
+                    <div
+                      role="switch"
+                      aria-checked={Boolean(params.omniShowConstellationLines)}
+                      onClick={() => handleChange('omniShowConstellationLines', !params.omniShowConstellationLines)}
+                      className={`liquid-switch shrink-0 ${params.omniShowConstellationLines ? 'active' : ''}`}
+                    >
+                      <div className="liquid-switch-thumb" />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Sacred Geometry Section */}
             <div className="liquid-section border-emerald-500/30 shadow-[inset_0_0_30px_rgba(16,185,129,0.05)]">
               <div className="flex justify-between items-center mb-4">
@@ -4357,9 +5318,238 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
               </div>
               {renderControl("Factor K", "k", 0.8, 1.2, 0.001, undefined, params.autoPilot, true)}
               {renderControl("Detalle", "iter", 100, 2000, 10, undefined, false, true)}
-              {renderControl("Profundidad", "zoom", 0.001, 3.0, 0.001, undefined, false, true)}
+              {renderControl("Profundidad", "zoom", 0.0002, 3.0, 0.0002, undefined, false, true)}
               {renderControl("Distancia", "distanceZoom", 0.1, 5.0, 0.01, undefined, false, true)}
               {renderControl("Grosor de Línea Espiral", "spiralThickness", 0.1, 10, 0.1, undefined, false, true)}
+
+              {/* Estilo y Proporciones Armónicas del Trazo del Espiral (Continua / Puntos / Líneas Separadas) */}
+              <div className="mt-4 pt-3.5 border-t border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[10px] sm:text-xs uppercase tracking-wider text-purple-200 font-bold flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-purple-300" />
+                    <span>Forma del Trazo del Espiral</span>
+                  </label>
+                  {params.autoPilot && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setParams((p) => {
+                          const locked = p.lockedParams?.includes('spiralRenderMode');
+                          return {
+                            ...p,
+                            lockedParams: locked
+                              ? p.lockedParams.filter((k) => k !== 'spiralRenderMode')
+                              : [...(p.lockedParams || []), 'spiralRenderMode'],
+                          };
+                        })
+                      }
+                      className="text-gray-400 hover:text-white transition-colors flex items-center gap-1 text-[10px] cursor-pointer"
+                      title={
+                        params.lockedParams?.includes('spiralRenderMode')
+                          ? 'Desbloquear cambio automático de forma del trazo'
+                          : 'Fijar esta forma del trazo durante el piloto automático'
+                      }
+                    >
+                      {params.lockedParams?.includes('spiralRenderMode') ? (
+                        <>
+                          <Lock size={13} className="text-indigo-400" />
+                          <span className="text-indigo-300 font-semibold">Fijo</span>
+                        </>
+                      ) : (
+                        <>
+                          <Unlock size={13} className="opacity-45" />
+                          <span className="opacity-65">Auto</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 bg-black/35 p-1.5 rounded-2xl border border-white/10">
+                  {(
+                    [
+                      { id: 'continuous', label: 'Línea Continua' },
+                      { id: 'dots', label: 'Puntos' },
+                      { id: 'dashed', label: 'Líneas Separadas' },
+                    ] as { id: SpiralRenderMode; label: string }[]
+                  ).map((opt) => {
+                    const active = (params.spiralRenderMode || 'continuous') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setParams((p) => ({
+                            ...p,
+                            spiralRenderMode: opt.id,
+                            lockedParams:
+                              p.autoPilot && !p.lockedParams?.includes('spiralRenderMode')
+                                ? [...(p.lockedParams || []), 'spiralRenderMode']
+                                : p.lockedParams || [],
+                          }));
+                        }}
+                        className={`py-2 px-2 rounded-xl text-[10px] sm:text-xs font-bold transition-opacity cursor-pointer ${
+                          active
+                            ? 'morph-tab-active text-white'
+                            : 'text-slate-300 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(params.spiralRenderMode || 'continuous') === 'continuous' && (
+                  <div className="space-y-1">
+                    {renderControl(
+                      'Redondeo de Puntas (Esquinas)',
+                      'spiralCornerRounding',
+                      0.0,
+                      1.0,
+                      0.02,
+                      undefined,
+                      false,
+                      true
+                    )}
+                    <p className="text-[10px] text-slate-400 px-1">
+                      0 = líneas rectas puras; en modo automático redondea las puntas en momentos armónicos sonoros.
+                    </p>
+                  </div>
+                )}
+
+                {renderControl(
+                  params.spiralRenderMode === 'dots'
+                    ? 'Tamaño Relativo de Puntos'
+                    : 'Longitud Relativa de Trazos',
+                  'spiralSegmentSize',
+                  0.2,
+                  4.0,
+                  0.05,
+                  undefined,
+                  false,
+                  true
+                )}
+
+                {(params.spiralRenderMode || 'continuous') === 'continuous' && (
+                  <div className="space-y-1">
+                    {renderControl(
+                      'Redondeo de Puntas (Esquinas)',
+                      'spiralCornerRounding',
+                      0.0,
+                      1.0,
+                      0.02,
+                      undefined,
+                      false,
+                      true
+                    )}
+                    <p className="text-[10px] text-slate-400 px-1">
+                      0 = líneas rectas puras; en modo automático redondea las puntas en momentos armónicos sonoros.
+                    </p>
+                  </div>
+                )}
+
+                {renderControl(
+                  params.spiralRenderMode === 'dots'
+                    ? 'Distancia Relativa entre Puntos'
+                    : 'Separación Relativa entre Líneas',
+                  'spiralSegmentGap',
+                  0.2,
+                  5.0,
+                  0.05,
+                  undefined,
+                  false,
+                  true
+                )}
+
+                {params.spiralRenderMode === 'dashed' && (
+                  <p className="text-[10px] text-amber-200/80 bg-amber-500/10 border border-amber-400/20 rounded-xl px-2.5 py-1.5">
+                    Líneas Separadas: modo manual exclusivo (no se activa en modos automáticos).
+                  </p>
+                )}
+
+                {params.spiralRenderMode === 'dots' && (
+                  <div className="space-y-3 p-2.5 rounded-2xl bg-black/25 border border-purple-400/20">
+                    <div>
+                      <label className="text-[10px] uppercase tracking-wider text-purple-200 font-bold block mb-1.5">
+                        Patrón Armónico de Puntos
+                      </label>
+                      <LiquidSelect
+                        value={params.spiralDotPattern || 'harmonicClusters'}
+                        onChange={(val) => handleChange('spiralDotPattern', val as SpiralDotPattern)}
+                        options={[
+                          { value: 'harmonicClusters', label: 'Racimos Armónicos' },
+                          { value: 'golden', label: 'Filotaxis Áurea (φ)' },
+                          { value: 'chordConstellation', label: 'Constelación Nodal' },
+                          { value: 'cymaticPulse', label: 'Ondas Estacionarias' },
+                          { value: 'uniform', label: 'Progresión Limpia' },
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase tracking-wider text-purple-200 font-bold block mb-1.5">
+                        Geometría del Punto
+                      </label>
+                      <LiquidSelect
+                        value={params.spiralDotShape || 'circle'}
+                        onChange={(val) => handleChange('spiralDotShape', val as SpiralDotShape)}
+                        options={[
+                          { value: 'circle', label: 'Esfera Luminosa' },
+                          { value: 'diamond', label: 'Cristal Romboidal' },
+                          { value: 'star', label: 'Destello Estelar' },
+                          { value: 'ring', label: 'Anillo Armónico' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {(params.spiralRenderMode === 'dots' || params.spiralRenderMode === 'dashed') && (
+                  <>
+                    {renderControl(
+                      'Progresión Radial (Centro → Exterior)',
+                      'spiralRadialTaper',
+                      0.0,
+                      2.0,
+                      0.05,
+                      undefined,
+                      false,
+                      true
+                    )}
+                    {renderControl(
+                      'Matiz Armónico de Color',
+                      'spiralHarmonicColorShift',
+                      0,
+                      180,
+                      2,
+                      undefined,
+                      false,
+                      true
+                    )}
+                  </>
+                )}
+
+                <div className="flex justify-between items-center bg-black/25 p-2.5 rounded-2xl border border-white/10 gap-2">
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10px] sm:text-xs uppercase tracking-wider text-gray-200 font-semibold block truncate">
+                      Proporción por Resonancia Armónica
+                    </span>
+                    <span className="text-[10px] text-slate-400 block truncate">
+                      Sincroniza tamaño y distancia con intervalos armónicos del sonido
+                    </span>
+                  </div>
+                  <div
+                    role="switch"
+                    aria-checked={params.spiralHarmonicProportions ?? true}
+                    onClick={() =>
+                      handleChange('spiralHarmonicProportions', !(params.spiralHarmonicProportions ?? true))
+                    }
+                    className={`liquid-switch shrink-0 ${(params.spiralHarmonicProportions ?? true) ? 'active' : ''}`}
+                  >
+                    <div className="liquid-switch-thumb" />
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Transformation */}

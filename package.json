@@ -1,7 +1,7 @@
 {
   "name": "audiomorphic-ar",
   "private": true,
-  "version": "1.5.1",
+  "version": "1.6.0",
   "type": "module",
   "main": "electron-main.cjs",
   "author": "Audiomorphic",
@@ -23,7 +23,7 @@
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Audiomorphic requiere acceso al micrófono para analizar el audio en tiempo real.",
-        "NSCameraUsageDescription": "Audiomorphic requiere acceso a la cámara para las funciones de Realidad Aumentada.",
+        "NSCameraUsageDescription": "Audiomorphic requiere acceso a la cámara para la perspectiva espacial 3D del rostro y las funciones de Realidad Aumentada.",
         "NSDesktopFolderUsageDescription": "Audiomorphic requiere permiso para gestionar archivos de configuración.",
         "NSAppleEventsUsageDescription": "Audiomorphic requiere permisos del sistema para interactuar con dispositivos de audio.",
         "NSBluetoothAlwaysUsageDescription": "Audiomorphic requiere acceso a Bluetooth para sincronizar y enrutar salidas de audio con auriculares y altavoces inalámbricos.",
@@ -64,11 +64,16 @@
       "synopsis": "Visualizador audiomórfico y sinestésico de geometría sagrada y audio espacial",
       "description": "Visualizador sinestésico interactivo con geometría sagrada, aceleración WebGL y soporte para realidad virtual y aumentada."
     },
+    "asarUnpack": [
+      "build/appletd-mac-vision",
+      "scripts/appletd-mac-vision.swift"
+    ],
     "files": [
       "dist/**/*",
       "electron-main.cjs",
       "preload.cjs",
       "build/**/*",
+      "scripts/appletd-mac-vision.swift",
       "!node_modules/**/*"
     ]
   },

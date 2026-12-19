@@ -15,6 +15,7 @@ build
 android
 ios
 Instaladores
+instaladores
 release
 final_installers*
 *.local
