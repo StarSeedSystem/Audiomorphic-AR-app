@@ -176,6 +176,18 @@ const App: React.FC = () => {
             /* ignore */
           }
         }
+        // Migración única v1.6.1: el Campo Holográfico de Frecuencias pasa a estar encendido por
+        // defecto en modo automático también para quienes ya tenían ajustes guardados.
+        try {
+          if (localStorage.getItem('audiomorphic_omni_default_on_v1') !== '1') {
+            initialParams.omniFieldEnabled = true;
+            initialParams.omniFreqSource = 'liveAudio';
+            initialParams.omniGeometryMode = 'autoResonance';
+            localStorage.setItem('audiomorphic_omni_default_on_v1', '1');
+          }
+        } catch {
+          /* ignore */
+        }
         try {
           localStorage.setItem('audiomorphic_params', JSON.stringify(initialParams));
         } catch {

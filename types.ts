@@ -311,7 +311,8 @@ export const DEFAULT_PARAMS: VisualizerParams = {
   spiralRadialTaper: 1.0,
   spiralHarmonicColorShift: 38,
 
-  omniFieldEnabled: false,
+  // Campo Holográfico de Frecuencias encendido por defecto, en modo automático (audio en vivo + autoResonance)
+  omniFieldEnabled: true,
   omniFreqSource: 'liveAudio',
   omniBaseFreqHz: 432,
   omniSecondaryFreqHz: 369,

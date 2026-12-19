@@ -467,7 +467,7 @@ export async function registerNeuronHeartbeat(userId: string, force = false): Pr
       capabilities: {
         platform: neuron.platform,
         app: 'Audiomorphic',
-        version: '1.6.0',
+        version: '1.6.1',
         installedApp:
           typeof window !== 'undefined' &&
           (Boolean((window as any).electronAPI) ||
