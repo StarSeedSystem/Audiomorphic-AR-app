@@ -59,8 +59,11 @@ export const OmniHolographicLayer: React.FC<OmniHolographicLayerProps> = ({
       const w = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0);
       const h = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0);
       if (w > 0 && h > 0) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
+        const pxW = Math.round(w * dpr);
+        const pxH = Math.round(h * dpr);
+        if (canvas.width === pxW && canvas.height === pxH) return; // evita borrar el lienzo sin cambio real
+        canvas.width = pxW;
+        canvas.height = pxH;
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

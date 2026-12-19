@@ -8,7 +8,7 @@ import {
   project3DPoint,
 } from '../lib/spatialDepthEngine';
 import { computeLiveHarmonicStrokeModulation } from '../lib/harmonicSpiralStroke';
-import { clamp } from '../lib/oneEuroFilter';
+import { clamp, softLimit } from '../lib/oneEuroFilter';
 import {
   drawMetatron,
   drawMerkaba,
@@ -311,6 +311,9 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
   const smoothedBassRef = useRef<number>(0);
   const smoothedMidRef = useRef<number>(0);
   const smoothedTrebleRef = useRef<number>(0);
+  // Transición suave entre régimen expansivo (k >= 1) y régimen hacia el fondo (k < 1):
+  // antes el cambio era instantáneo y el espiral "desaparecía" y saltaba de tamaño/centro.
+  const regimeRef = useRef<{ inward: boolean | null; fade: number }>({ inward: null, fade: 1 });
 
   // Sync refs with props
   useEffect(() => {
@@ -330,11 +333,26 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
       const parent = canvas.parentElement;
       const width = w ?? (parent ? parent.clientWidth : window.innerWidth);
       const height = h ?? (parent ? parent.clientHeight : window.innerHeight);
+      if (!(width > 0) || !(height > 0)) return;
       const maxDpr = width < 768 ? 1.5 : 2;
       const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-      
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      const pxW = Math.round(width * dpr);
+      const pxH = Math.round(height * dpr);
+
+      // Reasignar canvas.width/height BORRA el lienzo (y la estela del espiral). En móviles la barra
+      // del navegador dispara `resize` continuamente aunque el tamaño no cambie: solo redimensionar
+      // cuando el tamaño real cambia, para que el espiral no desaparezca y reaparezca.
+      if (
+        canvas.width === pxW &&
+        canvas.height === pxH &&
+        (canvas as any).logicalWidth === width &&
+        (canvas as any).logicalHeight === height
+      ) {
+        return;
+      }
+
+      canvas.width = pxW;
+      canvas.height = pxH;
       
       const ctx = canvas.getContext('2d');
       if (ctx) ctx.scale(dpr, dpr);
@@ -355,9 +373,11 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
       resizeObserver.observe(canvas.parentElement);
     }
 
+    let orientationTimer: ReturnType<typeof setTimeout> | null = null;
     const handleOrientationChange = () => {
       updateDimensions();
-      setTimeout(updateDimensions, 150);
+      if (orientationTimer) clearTimeout(orientationTimer);
+      orientationTimer = setTimeout(() => updateDimensions(), 150);
     };
 
     window.addEventListener('orientationchange', handleOrientationChange);
@@ -518,7 +538,24 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
       // Start Point & Dual-Regime Normalization:
       // Si dynamicK < 1.0, la espiral nace en el perímetro exterior y gira cientos de vueltas
       // hundiéndose hacia el punto de fuga profundo en el fondo (sin colapsar a 1px).
-      const isInwardBackgroundSpiral = dynamicK < 0.9998 && responsiveZoom < minDim * 0.14;
+      // El régimen se decide por el `k` base (no por `k` modulado con el audio), para que la música
+      // no lo haga alternar 60 veces por segundo cuando `k` está cerca de 1.
+      const wantsInward = safeK < 0.9998 && responsiveZoom < minDim * 0.14;
+      const regime = regimeRef.current;
+      if (regime.inward === null) regime.inward = wantsInward;
+      if (wantsInward !== regime.inward) {
+        regime.fade = Math.max(0, regime.fade - 0.09); // ~180 ms de fundido de salida
+        if (regime.fade <= 0.02) regime.inward = wantsInward;
+      } else if (regime.fade < 1) {
+        regime.fade = Math.min(1, regime.fade + 0.06); // ~280 ms de fundido de entrada
+      }
+      const isInwardBackgroundSpiral = regime.inward;
+      const regimeFade = regime.fade;
+      if (wantsInward !== isInwardBackgroundSpiral) {
+        // Durante el fundido se mantiene la forma del régimen anterior
+        if (isInwardBackgroundSpiral && dynamicK >= 0.9998) dynamicK = 0.9988;
+        if (!isInwardBackgroundSpiral && dynamicK < 1.0) dynamicK = 1.0012;
+      }
       const depthScaleMod = clamp(Math.pow((safeZoom * safeDistZoom) / 0.001, 0.52), 0.22, 2.45);
       let zReal = 1.0 + (sVol * 0.2);
       let zImag = 0.0;
@@ -530,9 +567,12 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
         const inwardStartMag = outerScreenPx / Math.max(0.02, responsiveZoom);
         zReal = inwardStartMag * (1.0 + sVol * 0.14);
         const denomMag = Math.max(0.03, Math.hypot(1 - dynamicK * rotReal, -dynamicK * rotImag));
-        const targetShiftWorld = (minDim * 0.26 * depthScaleMod) / Math.max(0.02, responsiveZoom);
-        effZ0_r = clamp(p.z0_r || 0, -1.5, 1.5) * targetShiftWorld * denomMag;
-        effZ0_i = clamp(p.z0_i || 0, -1.5, 1.5) * targetShiftWorld * denomMag;
+        // Punto de fuga anclado al centro de la pantalla: z0 solo lo desplaza ligeramente (máx. ~7%
+        // del lado corto). Antes podía alejarlo hasta ~60% y el espiral se iba de su centro.
+        const targetShiftWorld =
+          (minDim * 0.07 * Math.min(1, depthScaleMod)) / Math.max(0.02, responsiveZoom);
+        effZ0_r = softLimit(clamp(p.z0_r || 0, -1.5, 1.5), 1.0) * targetShiftWorld * denomMag;
+        effZ0_i = softLimit(clamp(p.z0_i || 0, -1.5, 1.5), 1.0) * targetShiftWorld * denomMag;
       }
 
       // Update time unconditionally for animations
@@ -733,6 +773,9 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
         ...fadingResonanceModesRef.current,
       ];
       const worldGuardMultiplier = depthProfile.active ? 2.85 : 2.0;
+      // Límite igual en X e Y (lado largo): en vertical el límite por ancho cortaba el espiral
+      // hacia el fondo en su primer punto y la animación desaparecía (solo se veía bien en Mac).
+      const worldGuardPx = Math.max(width, height) * worldGuardMultiplier;
 
       const startRawX = cx + zReal * responsiveZoom;
       const startRawY = cy - zImag * responsiveZoom;
@@ -768,12 +811,12 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
         let zPerturb = 0;
 
         // --- SAFEGUARD: Prevent huge coordinates or NaN crashing the 2D Canvas renderer ---
-        if (
-          !Number.isFinite(px) ||
-          !Number.isFinite(py) ||
-          Math.abs(px - cx) > width * worldGuardMultiplier ||
-          Math.abs(py - cy) > height * worldGuardMultiplier
-        ) {
+        if (!Number.isFinite(px) || !Number.isFinite(py)) {
+          break;
+        }
+        if (Math.abs(px - cx) > worldGuardPx || Math.abs(py - cy) > worldGuardPx) {
+          // Espiral hacia el fondo: nace fuera de pantalla y entra; se saltan los puntos lejanos.
+          if (isInwardBackgroundSpiral) continue;
           break;
         }
 
@@ -1017,6 +1060,7 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
       }
 
       if (totalVerts > 1) {
+        ctx.globalAlpha = regimeFade;
         const screenVerts: { x: number; y: number; scale: number; rNorm: number; zRot: number; zNorm: number }[] = new Array(totalVerts);
         const coneSpanDenom = Math.max(80, depthProfile.coneDepthPx);
 
@@ -1216,9 +1260,9 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
             for (let b = 0; b < numDepthBands; b++) {
               const bucket = dotBuckets[cIdx][b];
               if (bucket.length === 0) continue;
-              ctx.globalAlpha = depthProfile.active
+              ctx.globalAlpha = (depthProfile.active
                 ? clamp(0.56 + ((b + 0.5) / numDepthBands) * 0.44, 0.52, 1.0)
-                : 1.0;
+                : 1.0) * regimeFade;
 
               if (strokeMod.dotShape === 'ring') {
                 ctx.lineWidth = Math.max(0.8, 0.8 + baseLineWidth * 0.32);
@@ -1261,7 +1305,7 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
               }
             }
           }
-          ctx.globalAlpha = 1.0;
+          ctx.globalAlpha = regimeFade;
         } else if (strokeMod.renderMode === 'dashed') {
           // --- MODO LÍNEAS SEPARADAS ARMÓNICAS (Solo Manual: Longitud, Separación y Progresión Radial) ---
           const numBands = depthProfile.active
@@ -1358,13 +1402,13 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
             const avgZ = zSum / segs.length;
             const bandProgress = (b + 0.5) / numBands;
             const zNorm = clamp(1.0 + avgZ / Math.max(80, depthProfile.coneDepthPx), 0, 1);
-            ctx.globalAlpha = depthProfile.active
+            ctx.globalAlpha = (depthProfile.active
               ? clamp(0.54 + zNorm * 0.46, 0.50, 1.0)
-              : 1.0;
+              : 1.0) * regimeFade;
             ctx.lineWidth = baseLineWidth * (depthProfile.active ? clamp(avgScale, 0.48, 1.85) : (0.72 + bandProgress * 0.36));
             ctx.stroke();
           }
-          ctx.globalAlpha = 1.0;
+          ctx.globalAlpha = regimeFade;
         } else {
           // --- TRAZADO CONTINUO: PRINCIPALMENTE LÍNEAS RECTAS + REDONDEO ARMÓNICO DE LAS PUNTAS DE LAS ESQUINAS ---
           const getVertexCornerFillet = (idx: number) => {
@@ -1457,11 +1501,11 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
               const band = bands2D[b];
               const depthR = clamp(band.avgRNorm, 0, 1);
               traceSpiralBand(band.startIdx, band.endIdx);
-              ctx.globalAlpha = clamp(0.50 + depthR * 0.50, 0.46, 1.0);
+              ctx.globalAlpha = (clamp(0.50 + depthR * 0.50, 0.46, 1.0)) * regimeFade;
               ctx.lineWidth = Math.max(0.5, baseLineWidth * (0.48 + depthR * 0.72));
               ctx.stroke();
             }
-            ctx.globalAlpha = 1.0;
+            ctx.globalAlpha = regimeFade;
           } else {
             // --- MODO CONTINUO 3D PORTAL: LÍNEAS RECTAS PRINCIPALES + REDONDEO SONORO DE PUNTAS EN 3D ---
             const numBands = Math.min(24, Math.max(4, Math.floor(totalVerts / 10)));
@@ -1540,20 +1584,21 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
               const bodyHue = (displayBaseHue + (1 - z01) * Math.max(16, p.hueRange * 0.25) + 360) % 360;
               const bodyLight = clamp(col1Lightness * (0.64 + z01 * 0.36), 16, 82);
               ctx.strokeStyle = `hsl(${bodyHue}, ${p.saturation}%, ${bodyLight}%)`;
-              ctx.globalAlpha = clamp(0.14 + z01 * 0.28, 0.10, 0.42);
+              ctx.globalAlpha = (clamp(0.14 + z01 * 0.28, 0.10, 0.42)) * regimeFade;
               ctx.lineWidth = Math.max(1.1, baseLineWidth * clampedScale * (1.45 + z01 * 0.95));
               ctx.stroke();
 
               // Pass 2: filamento estructural nítido con mayor brillo en la embocadura del portal
               ctx.strokeStyle = gradient;
-              ctx.globalAlpha = clamp(0.42 + z01 * 0.58, 0.38, 1.0);
+              ctx.globalAlpha = (clamp(0.42 + z01 * 0.58, 0.38, 1.0)) * regimeFade;
               ctx.lineWidth = Math.max(0.65, baseLineWidth * clampedScale * (0.52 + z01 * 0.56));
               ctx.stroke();
             }
-            ctx.globalAlpha = 1.0;
+            ctx.globalAlpha = regimeFade;
           }
         }
       }
+      ctx.globalAlpha = 1.0;
 
       ctx.shadowBlur = 0;
 

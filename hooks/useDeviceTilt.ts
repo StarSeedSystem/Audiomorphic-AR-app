@@ -1,5 +1,19 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
+const GYRO_MODE_STORAGE_KEY = 'audiomorphic_gyro_spatial_mode_v4';
+const GYRO_MODE_EVENT = 'audiomorphic:gyro-mode';
+
+/** El giroscopio de las tarjetas sigue el modo global del menú (apagado por defecto). */
+function readGyroAllowed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const v = window.localStorage.getItem(GYRO_MODE_STORAGE_KEY);
+    return v === 'ui' || v === 'full3d';
+  } catch {
+    return false;
+  }
+}
+
 export interface DeviceTilt {
   rotateX: number; // degrees (-30 to +30)
   rotateY: number; // degrees (-30 to +30)
@@ -18,6 +32,16 @@ export function useDeviceTilt(intensity: number = 22): DeviceTilt {
     glareY: 50,
   });
   const [isGyroActive, setIsGyroActive] = useState(false);
+  const [gyroAllowed, setGyroAllowed] = useState<boolean>(() => readGyroAllowed());
+
+  useEffect(() => {
+    const onMode = (ev: Event) => {
+      const mode = (ev as CustomEvent<string>).detail;
+      setGyroAllowed(mode === 'ui' || mode === 'full3d');
+    };
+    window.addEventListener(GYRO_MODE_EVENT, onMode as EventListener);
+    return () => window.removeEventListener(GYRO_MODE_EVENT, onMode as EventListener);
+  }, []);
   const targetRef = useRef({ rotateX: 0, rotateY: 0, glareX: 50, glareY: 50 });
   const animFrameRef = useRef<number | null>(null);
 
@@ -51,8 +75,13 @@ export function useDeviceTilt(intensity: number = 22): DeviceTilt {
     };
   }, []);
 
-  // Device orientation (mobile / tablet gyroscope)
+  // Device orientation (mobile / tablet gyroscope) — solo si el usuario activó un modo giroscopio
   useEffect(() => {
+    if (!gyroAllowed) {
+      setIsGyroActive(false);
+      targetRef.current = { rotateX: 0, rotateY: 0, glareX: 50, glareY: 50 };
+      return;
+    }
     const handleOrientation = (e: DeviceOrientationEvent) => {
       if (e.gamma === null || e.beta === null) return;
       setIsGyroActive(true);
@@ -104,7 +133,7 @@ export function useDeviceTilt(intensity: number = 22): DeviceTilt {
         window.removeEventListener('deviceorientation', handleOrientation, true);
       }
     };
-  }, [intensity]);
+  }, [intensity, gyroAllowed]);
 
   // Pointer move handler for desktop / direct touch
   const onPointerMove = useCallback(

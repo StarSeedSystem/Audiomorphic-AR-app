@@ -133,7 +133,10 @@ a,
 /* Nota: No fijar `position` en .menu-3d-stage para preservar `fixed inset-0` en modales y menús */
 .menu-3d-surface {
   isolation: isolate;
-  transform-style: preserve-3d;
+  /* Sin preserve-3d: con capas 3D anidadas los botones se ordenaban por profundidad en la GPU
+     y desaparecían/parpadeaban al inclinar el menú en Android, Windows y Linux. */
+  transform-style: flat;
+  backface-visibility: hidden;
 }
 
 .menu-3d-glare {
@@ -248,8 +251,8 @@ a,
   color: var(--morph-on-accent);
   border: 1px solid hsla(var(--morph-hue-1), 95%, 78%, 0.58);
   box-shadow:
-    calc(var(--crystal-nx, 0) * -4px) calc(8px + var(--crystal-ny, 0) * -3px) 22px -6px hsla(var(--morph-hue-1), 94%, 56%, 0.48),
-    inset calc(var(--crystal-nx, 0) * -1px) calc(1px + var(--crystal-ny, 0) * -0.8px) 1px hsla(0, 0%, 100%, 0.36),
+    0 8px 22px -6px hsla(var(--morph-hue-1), 94%, 56%, 0.48),
+    inset 0 1px 1px hsla(0, 0%, 100%, 0.36),
     inset 0 -2px 4px rgba(0, 0, 0, 0.26);
   transition: scale 0.22s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s ease;
 }
@@ -264,7 +267,7 @@ a,
   padding: 1px;
   border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(var(--crystal-angle, 135deg),
+  background: linear-gradient(135deg,
       rgba(255, 255, 255, 0.52) 0%,
       hsla(var(--morph-hue-1, 185), 95%, 82%, 0.18) 24%,
       transparent 52%,
@@ -297,8 +300,8 @@ a,
   color: #f8fafc;
   border: 1px solid hsla(var(--morph-hue-1), 90%, 68%, 0.46);
   box-shadow:
-    calc(var(--crystal-nx, 0) * -4px) calc(6px + var(--crystal-ny, 0) * -3px) 18px -6px hsla(var(--morph-hue-1), 90%, 56%, 0.35),
-    inset calc(var(--crystal-nx, 0) * -0.8px) calc(1px + var(--crystal-ny, 0) * -0.8px) 1px hsla(var(--morph-hue-2), 90%, 88%, 0.24),
+    0 6px 18px -6px hsla(var(--morph-hue-1), 90%, 56%, 0.35),
+    inset 0 1px 1px hsla(var(--morph-hue-2), 90%, 88%, 0.24),
     inset 0 -2px 4px rgba(0, 0, 0, 0.32);
   transition: scale 0.22s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s ease;
 }
@@ -339,7 +342,7 @@ a,
   color: var(--morph-text-accent);
   border: 1px solid hsla(var(--morph-hue-1), 90%, 68%, 0.48);
   box-shadow:
-    calc(var(--crystal-nx, 0) * -3px) calc(5px + var(--crystal-ny, 0) * -3px) 16px -4px hsla(var(--morph-hue-1), 90%, 60%, 0.32),
+    0 5px 16px -4px hsla(var(--morph-hue-1), 90%, 60%, 0.32),
     inset 0 1px 1px rgba(255, 255, 255, 0.22);
 }
 
@@ -387,7 +390,7 @@ dialog.morph-dialog::backdrop {
     rgba(8, 12, 22, calc(var(--menu-transparency, 0.8) * 0.18 + 0.76));
   border: 1px solid hsla(var(--morph-hue-1, 185), 85%, 72%, 0.32);
   box-shadow:
-    calc(var(--crystal-nx, 0) * -10px) calc(24px + var(--crystal-ny, 0) * -8px) 60px rgba(0, 0, 0, 0.70),
+    0 24px 60px rgba(0, 0, 0, 0.70),
     inset 0 1px 0 rgba(255, 255, 255, 0.20);
   border-radius: 20px;
   overflow: hidden;
@@ -444,11 +447,12 @@ dialog.morph-dialog::backdrop {
   border-top: 1px solid hsla(var(--morph-hue-2, 265), 85%, 78%, 0.34);
   border-radius: 22px;
   box-shadow:
-    calc(var(--crystal-nx, 0) * -6px) calc(12px + var(--crystal-ny, 0) * -5px) 28px rgba(0, 0, 0, 0.32),
+    0 12px 28px rgba(0, 0, 0, 0.32),
     inset 0 1px 2px rgba(255, 255, 255, 0.10);
   position: relative;
   overflow: hidden;
   padding: 0.85rem;
+  contain: layout style paint;
 }
 
 @media (min-width: 768px) {
@@ -465,7 +469,7 @@ dialog.morph-dialog::backdrop {
   left: -50%;
   width: 200%;
   height: 200%;
-  background: radial-gradient(circle at var(--crystal-lx, 50%) 0%, rgba(255, 255, 255, 0.07), transparent 48%);
+  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.07), transparent 48%);
   pointer-events: none;
 }
 
@@ -476,7 +480,7 @@ dialog.morph-dialog::backdrop {
   padding: 1px;
   border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(var(--crystal-angle, 135deg),
+  background: linear-gradient(135deg,
       rgba(255, 255, 255, 0.34) 0%,
       hsla(var(--morph-hue-1, 185), 88%, 76%, 0.14) 26%,
       transparent 55%,
@@ -498,8 +502,8 @@ dialog.morph-dialog::backdrop {
   overflow: hidden;
   transition: scale 0.22s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.2s ease;
   box-shadow:
-    calc(var(--crystal-nx, 0) * -4px) calc(6px + var(--crystal-ny, 0) * -3.5px) 18px rgba(0, 0, 0, 0.42),
-    inset calc(var(--crystal-nx, 0) * -0.8px) calc(1px + var(--crystal-ny, 0) * -0.7px) 2px rgba(255, 255, 255, 0.26),
+    0 6px 18px rgba(0, 0, 0, 0.42),
+    inset 0 1px 2px rgba(255, 255, 255, 0.26),
     inset 0 -2px 5px rgba(0, 0, 0, 0.34);
 }
 
@@ -513,7 +517,6 @@ dialog.morph-dialog::backdrop {
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0.24), transparent);
   border-radius: 50%;
   pointer-events: none;
-  transform: translate3d(calc(var(--crystal-nx, 0) * 3.5px), calc(var(--crystal-ny, 0) * 2px), 0);
 }
 
 .liquid-bubble:hover {
@@ -525,49 +528,18 @@ dialog.morph-dialog::backdrop {
   scale: 0.972;
 }
 
-/* True Coherent Multi-Layer 3D Spatial Parallax Hierarchy (Off-Axis Foreground Perspective:
-   Foreground UI layers Z > 0 shift `-nx, -ny` in front of the glass while deep vortex & background Z < 0 follow `+nx, +ny`) */
-@media (prefers-reduced-motion: no-preference) {
-  /* Layer 1: Elevated Sections inside the main menu */
+/* Paralaje de profundidad del menú (modos giroscopio / Escena 3D / Cámara 3D).
+   Estable en todos los dispositivos: solo la ventana del menú se inclina en 3D (y únicamente con
+   puntero fino); las secciones internas se desplazan en 2D sin perspectiva propia. Antes cada
+   botón, tarjeta y sección tenía su propia perspective()+rotateX/Y: cientos de capas GPU dentro
+   de un contenedor con scroll que en móviles y PCs se descartaban y parpadeaban. */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   :root[data-gyro-ui="active"] .liquid-section {
-    transform: perspective(1150px)
-      translate3d(calc(var(--crystal-nx, 0) * -2.8px), calc(var(--crystal-ny, 0) * -2.4px), 0)
-      rotateX(calc(var(--crystal-rx-deg, 0deg) * 0.40))
-      rotateY(calc(var(--crystal-ry-deg, 0deg) * 0.40));
+    transform: translate3d(calc(var(--crystal-nx, 0) * -2.6px), calc(var(--crystal-ny, 0) * -2.2px), 0);
   }
 
-  /* Layer 2: Mid-elevation Sub-Cards & Glass Containers */
-  :root[data-gyro-ui="active"] :is(.liquid-panel .quantum-glass, .liquid-panel .quantum-glass-gold, .crystal-depth-card) {
-    transform: perspective(950px)
-      translate3d(calc(var(--crystal-nx, 0) * -3.5px), calc(var(--crystal-ny, 0) * -3.0px), 0)
-      rotateX(calc(var(--crystal-rx-deg, 0deg) * 0.55))
-      rotateY(calc(var(--crystal-ry-deg, 0deg) * 0.55));
-  }
-
-  /* Header & Toolbar Bars subtle elevation */
   :root[data-gyro-ui="active"] .crystal-depth-bar {
-    transform: translate3d(calc(var(--crystal-nx, 0) * -2.2px), calc(var(--crystal-ny, 0) * -1.8px), 0);
-  }
-
-  /* Layer 3: Foreground Interactive Buttons, Pills, Switches & App Squircle floating above sections */
-  :root[data-gyro-ui="active"] :is(.liquid-bubble, .morph-btn-primary, .morph-btn-glass, .morph-pill, .liquid-switch, .starseed-app-squircle) {
-    transform: perspective(740px)
-      translate3d(calc(var(--crystal-nx, 0) * -4.6px), calc(var(--crystal-ny, 0) * -3.8px), 0)
-      rotateX(var(--crystal-rx-deg, 0deg))
-      rotateY(var(--crystal-ry-deg, 0deg));
-  }
-
-  /* Layer 4: Inner Glyph / Icon Micro-Parallax inside floating buttons (simulates optical glass thickness) */
-  :root[data-gyro-ui="active"] :is(.liquid-bubble, .morph-btn-primary, .morph-btn-glass, .morph-pill) > svg {
-    transform: translate3d(calc(var(--crystal-nx, 0) * -1.3px), calc(var(--crystal-ny, 0) * -1.1px), 0);
-  }
-
-  /* Floating Top-Layer Popovers (Gyro 3D selector, Dropdowns) respond in coherent foreground 3D */
-  :root[data-gyro-ui="active"] .gyro-3d-floating-window {
-    transform: perspective(1050px)
-      translate3d(calc(var(--crystal-nx, 0) * -6.2px), calc(var(--crystal-ny, 0) * -5.2px), 0)
-      rotateX(calc(var(--crystal-rx-deg, 0deg) * 0.85))
-      rotateY(calc(var(--crystal-ry-deg, 0deg) * 0.85));
+    transform: translate3d(calc(var(--crystal-nx, 0) * -1.6px), calc(var(--crystal-ny, 0) * -1.3px), 0);
   }
 }
 
@@ -1065,9 +1037,7 @@ dialog.morph-dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .menu-3d-surface,
   :root[data-gyro-ui="active"] .liquid-section,
-  :root[data-gyro-ui="active"] :is(.liquid-panel .quantum-glass, .liquid-panel .quantum-glass-gold),
-  :root[data-gyro-ui="active"] :is(.liquid-bubble, .morph-btn-primary, .morph-btn-glass, .morph-pill, .liquid-switch, .starseed-app-squircle),
-  :root[data-gyro-ui="active"] .gyro-3d-floating-window {
+  :root[data-gyro-ui="active"] .crystal-depth-bar {
     transform: none !important;
   }
 
