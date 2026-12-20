@@ -60,6 +60,14 @@ export interface ThankYouCardRecord {
   phase?: string;
   area?: string;
   verificationHash?: string;
+  /**
+   * Las NFT Pioneros solo existen como propiedad cuando el equipo StarSeed las entrega
+   * personalmente ('personal'). Las donaciones ya no emiten tarjetas automáticamente.
+   */
+  delivery?: 'personal';
+  deliveredBy?: string;
+  deliveredAt?: string;
+  ownerUserId?: string;
 }
 
 export interface AudiomorphicPresetRecord {
