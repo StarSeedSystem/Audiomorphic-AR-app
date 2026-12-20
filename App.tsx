@@ -15,7 +15,7 @@ import { useSubscription } from './hooks/useSubscription';
 import { useStarSeedSync } from './hooks/useStarSeedSync';
 import { useLiveTransmission } from './hooks/useLiveTransmission';
 import { handleSpotifyOAuthCallback } from './lib/spotifyBridge';
-import { getDesignById } from './lib/starseedCards';
+import { getDesignById, isPersonallyDeliveredCard, NFT_PERSONAL_DELIVERY_NOTE } from './lib/starseedCards';
 import { VisualizerParams, DEFAULT_PARAMS, GeometryInfo, GeometryRegime, SacredGeometryMode, SubscriptionTier } from './types';
 import { useAudioAnalyzer } from './hooks/useAudioAnalyzer';
 import { useAuth } from './contexts/AuthContext';
@@ -237,7 +237,7 @@ const App: React.FC = () => {
   const identity = useStarSeedIdentity();
   const presetsStore = usePresets();
   const sync = useStarSeedSync(identity.user?.id || user?.id || null);
-  const subscription = useSubscription(identity.isLoggedIn, sync.addThankYouCard);
+  const subscription = useSubscription(identity.isLoggedIn);
 
   const [infoHubOpen, setInfoHubOpen] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -1313,7 +1313,11 @@ const App: React.FC = () => {
     const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const donorFromUrl = sp?.get('donor') || identity.displayName || 'Pionero StarSeed';
     const resolvedDesign = getDesignById(portableCardParam);
-    const existingSaved = sync.thankYouCards.find((c) => c.designId === resolvedDesign.designId);
+    // Solo el dueño (NFT entregada en persona) ve su tarjeta completa; el resto ve una vista previa.
+    const existingSaved = sync.thankYouCards.find(
+      (c) => c.designId === resolvedDesign.designId && isPersonallyDeliveredCard(c, identity.user?.id)
+    );
+    const isOwner = Boolean(existingSaved);
     const portableCardRecord = existingSaved || {
       id: `portable-${resolvedDesign.designId}`,
       donorName: donorFromUrl,
@@ -1344,29 +1348,6 @@ const App: React.FC = () => {
       setPortableCardParam(null);
     };
 
-    const handleSavePortableToBrain = () => {
-      if (!identity.isLoggedIn) {
-        setAuthModalOpen(true);
-        return;
-      }
-      sync.addThankYouCard({
-        donorName: portableCardRecord.donorName,
-        tierId: portableCardRecord.tierId,
-        tierName: portableCardRecord.tierName,
-        amount: portableCardRecord.amount,
-        folderPath: portableCardRecord.folderPath,
-        cardTheme: portableCardRecord.cardTheme,
-        editionId: portableCardRecord.editionId,
-        cardNumber: portableCardRecord.cardNumber,
-        editionSize: portableCardRecord.editionSize,
-        designId: portableCardRecord.designId,
-        phase: portableCardRecord.phase,
-        area: portableCardRecord.area,
-        message: portableCardRecord.message,
-      });
-      handleOpenInfo('donations');
-    };
-
     return (
       <div className="min-h-screen w-screen overflow-y-auto bg-[#030612] text-white relative flex flex-col items-center justify-between p-4 sm:p-6">
         <div className="fixed inset-0 z-0 opacity-60 pointer-events-none">
@@ -1381,7 +1362,7 @@ const App: React.FC = () => {
                 Tarjeta Holográfica 4D · StarSeed OS
               </h1>
               <p className="text-[10px] sm:text-xs font-mono text-slate-300">
-                Archivo 3D Portátil (.glb Offline) · Giroscopio & Luz Ambiental Viva
+                {isOwner ? 'Tu NFT 4D · Giroscopio & Luz Ambiental Viva' : 'Vista previa · NFT personalizada y entregada en persona'}
               </p>
             </div>
           </div>
@@ -1398,14 +1379,16 @@ const App: React.FC = () => {
               <Activity className="w-3.5 h-3.5" />
               <span>{isActive ? 'Sonido Activo' : 'Activar Sonido'}</span>
             </button>
-            <button
-              type="button"
-              onClick={handleSavePortableToBrain}
-              className="px-3 py-1.5 rounded-full morph-btn-glass text-xs font-semibold flex items-center gap-1.5 cursor-pointer text-amber-200"
-            >
-              <BrainCircuit className="w-3.5 h-3.5 text-amber-300" />
-              <span>{identity.isLoggedIn ? 'Guardar en Cerebro' : 'Vincular StarSeed OS'}</span>
-            </button>
+            {isOwner ? (
+              <span className="px-3 py-1.5 rounded-full morph-btn-glass text-xs font-semibold flex items-center gap-1.5 text-amber-200">
+                <BrainCircuit className="w-3.5 h-3.5 text-amber-300" />
+                <span>En tu Cerebro</span>
+              </span>
+            ) : (
+              <span className="px-3 py-1.5 rounded-full bg-black/50 border border-amber-400/40 text-xs font-mono text-amber-200">
+                Vista previa · Entrega personal
+              </span>
+            )}
             <button
               type="button"
               onClick={handleExitPortable}
@@ -1419,13 +1402,16 @@ const App: React.FC = () => {
         <main className="relative z-10 w-full max-w-2xl my-auto py-4">
           <HolographicCard4D
             card={portableCardRecord}
+            previewOnly={!isOwner}
             audioLevel={liveMetrics.volume}
             audioBass={liveMetrics.bass}
           />
         </main>
 
         <footer className="relative z-10 text-[11px] font-mono text-slate-400 text-center">
-          Mueve el dispositivo (giroscopio) · Activa Luz Cámara 4D · Escultura creada en Blender 5.2
+          {isOwner
+            ? 'Mueve el dispositivo (giroscopio) · Activa Luz Cámara 4D · Escultura creada en Blender'
+            : NFT_PERSONAL_DELIVERY_NOTE}
         </footer>
 
         <AuthModal />

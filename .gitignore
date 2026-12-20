@@ -32,3 +32,6 @@ final_installers*
 *.sw?
 .vercel
 .env*.local
+
+# Blender card generator outputs (renders and baked textures)
+docs/cards/
