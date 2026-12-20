@@ -83,6 +83,9 @@ export interface Menu3DTiltResult {
 const STORAGE_MODE_KEY = 'audiomorphic_gyro_spatial_mode_v4';
 const STORAGE_INTENSITY_KEY = 'audiomorphic_gyro_spatial_intensity_v3';
 /** Evento global para que todas las superficies (menú, Info, Auth) compartan el mismo modo. */
+/** Cámara elegida a mano para el modo Cámara 3D (vacío = automática, gran angular si existe). */
+const CAMERA_DEVICE_KEY = 'audiomorphic_camera_device_v1';
+
 export const GYRO_MODE_EVENT = 'audiomorphic:gyro-mode';
 
 function isGenuineIOSDevice(): boolean {
@@ -168,7 +171,13 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
   const [cameraBackend, setCameraBackend] = useState<SpatialVisionBackend>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [availableCameras, setAvailableCameras] = useState<MediaDeviceInfo[]>([]);
-  const [selectedCameraId, setSelectedCameraIdState] = useState<string>('');
+  const [selectedCameraId, setSelectedCameraIdState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(CAMERA_DEVICE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [cameraTelemetry, setCameraTelemetry] = useState<CameraTelemetryState>({
     found: false,
     personOnly: false,
@@ -288,10 +297,13 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
     ny: new OneEuroFilter(0.9, 1.1, 1.0),
   });
   const lastRawRef = useRef<{ beta: number; gamma: number; jumpCount: number } | null>(null);
+  // Autocentrado: el punto neutro sigue la postura en la que sostienes el dispositivo.
+  const recenterRef = useRef({ lastMs: 0, stillSinceMs: 0, prevBeta: 0, prevGamma: 0 });
 
   const resetGyroState = useCallback(() => {
     gyroBaseRef.current = null;
     lastRawRef.current = null;
+    recenterRef.current = { lastMs: 0, stillSinceMs: 0, prevBeta: 0, prevGamma: 0 };
     activeSourceRef.current = { source: null, lastMs: 0 };
     gyroFiltersRef.current.nx.reset();
     gyroFiltersRef.current.ny.reset();
@@ -337,23 +349,43 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
       }
       lastRawRef.current = { beta: adjBeta, gamma: adjGamma, jumpCount: 0 };
 
+      const rc = recenterRef.current;
       if (!gyroBaseRef.current) {
         gyroBaseRef.current = { beta: adjBeta, gamma: adjGamma };
+        rc.lastMs = now;
+        rc.stillSinceMs = now;
+        rc.prevBeta = adjBeta;
+        rc.prevGamma = adjGamma;
       } else {
+        // Recalibración automática basada en tiempo (independiente de la frecuencia del sensor):
+        // en movimiento el centro se desplaza despacio (~7 s); con el dispositivo quieto más de
+        // 1.2 s se recentra en ~2.2 s, así la UI vuelve sola a su sitio sin saltos.
+        const dtMs = clamp(now - (rc.lastMs || now), 0, 250);
+        rc.lastMs = now;
+        const motion = Math.max(Math.abs(adjBeta - rc.prevBeta), Math.abs(adjGamma - rc.prevGamma));
+        rc.prevBeta = adjBeta;
+        rc.prevGamma = adjGamma;
+        if (motion > 0.35) rc.stillSinceMs = now;
+        const still = now - rc.stillSinceMs > 1200;
+        const tauMs = still ? 2200 : 7000;
+        const alpha = 1 - Math.exp(-dtMs / tauMs);
         const diffBetaRaw = adjBeta - gyroBaseRef.current.beta;
         const diffGammaRaw = adjGamma - gyroBaseRef.current.gamma;
         if (Math.abs(diffBetaRaw) < 40) {
-          gyroBaseRef.current.beta += diffBetaRaw * 0.0012;
+          gyroBaseRef.current.beta += diffBetaRaw * alpha;
         }
         if (Math.abs(diffGammaRaw) < 40) {
-          gyroBaseRef.current.gamma += diffGammaRaw * 0.0012;
+          gyroBaseRef.current.gamma += diffGammaRaw * alpha;
         }
       }
 
-      // Zona muerta de ±0.6° para que el temblor de la mano no haga vibrar la UI en reposo
+      // Zona muerta de ±0.6° para que el temblor de la mano no haga vibrar la UI en reposo.
+      // En el modo Cristal 3D (solo menú) la respuesta es más sensible para que el relieve de
+      // los botones se note con inclinaciones naturales; los modos de escena conservan su ganancia.
       const dead = (d: number) => (Math.abs(d) < 0.6 ? 0 : d - Math.sign(d) * 0.6);
-      const relGamma = dead(adjGamma - gyroBaseRef.current.gamma) / 28;
-      const relBeta = dead(adjBeta - gyroBaseRef.current.beta) / 25;
+      const uiGain = modeRef.current === 'ui' ? 1.55 : 1.0;
+      const relGamma = (dead(adjGamma - gyroBaseRef.current.gamma) / 28) * uiGain;
+      const relBeta = (dead(adjBeta - gyroBaseRef.current.beta) / 25) * uiGain;
 
       const tSec = now * 0.001;
       const fx = gyroFiltersRef.current.nx.filter(-relGamma, tSec);
@@ -795,7 +827,9 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
 
       // Ventana del menú flotando en primer plano (+Z frente al vórtice profundo)
       const baseDeg = maxDegRef.current;
-      const baseTx = maxTranslateRef.current;
+      // En táctiles el menú solo se desplaza (sin rotación 3D): en Cristal 3D ese desplazamiento
+      // es algo mayor para que la profundidad se perciba sin exagerar.
+      const baseTx = maxTranslateRef.current * (isCoarse && mode === 'ui' ? 1.6 : 1);
       const uiRxDeg = disabled ? 0 : softLimit(curNy * baseDeg, baseDeg * 1.18);
       const uiRyDeg = disabled ? 0 : softLimit(-curNx * baseDeg, baseDeg * 1.18);
       const uiRzDeg = disabled ? 0 : softLimit(curRz * 0.35, 0.65);
@@ -1010,6 +1044,10 @@ export function useMenu3DTilt(options: Menu3DTiltOptions = {}): Menu3DTiltResult
     (deviceId: string) => {
       selectedCameraIdRef.current = deviceId;
       setSelectedCameraIdState(deviceId);
+      try {
+        if (deviceId) localStorage.setItem(CAMERA_DEVICE_KEY, deviceId);
+        else localStorage.removeItem(CAMERA_DEVICE_KEY);
+      } catch { }
       if (modeRef.current === 'camera' && enableGlobalSpatial) {
         const tracker = ensureTracker();
         tracker.stop();

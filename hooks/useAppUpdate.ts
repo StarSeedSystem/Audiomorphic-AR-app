@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { fetchLatestRelease, isNewerThanCurrent, isNativeShell, pickDownloadUrl, LatestRelease } from '../lib/releaseCheck';
+import { openExternalUrl } from '../utils/platform';
 
 export interface PlatformDownloads {
   windows: {
@@ -401,20 +403,38 @@ export const useAppUpdate = () => {
   };
 
   // Check for updates
+  const [latestRelease, setLatestRelease] = useState<LatestRelease | null>(null);
+
   const checkForUpdates = useCallback(async (manual = false) => {
     setIsChecking(true);
-    setUpdateStatusMessage('Comprobando red y manifiesto de versiones...');
+    setUpdateStatusMessage('Comprobando la última versión publicada...');
 
     try {
-      // Simular latencia de verificación contra GitHub Releases y manifiesto
-      await new Promise((resolve) => setTimeout(resolve, 800));
-
-      // Verificamos si hay una versión superior a la instalada
-      // Para esta versión, estamos en 1.2.0 (Al día)
-      const latest = CHANGELOG_HISTORY[0];
-      if (latest && latest.version !== CURRENT_APP_VERSION) {
-        setUpdateAvailable(latest);
-        setUpdateStatusMessage(`Nueva versión ${latest.version} disponible (${latest.type === 'ota' ? 'Actualización en vivo' : 'Instalador nativo requerido'}).`);
+      const release = await fetchLatestRelease(manual);
+      if (!release) {
+        setUpdateStatusMessage(`No se pudo consultar GitHub ahora. Versión instalada: ${CURRENT_APP_VERSION}.`);
+        return;
+      }
+      setLatestRelease(release);
+      if (isNewerThanCurrent(release)) {
+        const native = isNativeShell();
+        const notes = release.notes
+          .split('\n')
+          .map((l) => l.replace(/^[-*\s]+/, '').replace(/\*\*/g, '').trim())
+          .filter((l) => l.length > 0)
+          .slice(0, 8);
+        setUpdateAvailable({
+          version: release.version,
+          date: new Date(release.checkedAt).toISOString().slice(0, 10),
+          type: native ? 'native_required' : 'ota',
+          title: release.title || `Audiomorphic v${release.version}`,
+          notes,
+        });
+        setUpdateStatusMessage(
+          native
+            ? `Nueva versión ${release.version} disponible. Descarga el instalador para tu dispositivo.`
+            : `Nueva versión ${release.version} disponible. Recarga para actualizar.`
+        );
       } else {
         setUpdateAvailable(null);
         setUpdateStatusMessage(`Tu aplicación está al día en la versión ${CURRENT_APP_VERSION} (${CURRENT_BUILD_DATE}).`);
@@ -426,21 +446,28 @@ export const useAppUpdate = () => {
     }
   }, []);
 
-  // Apply OTA Update (in-app dynamic refresh without reinstall)
+  // Apply update: web recarga el bundle nuevo; las apps instaladas abren el instalador de su plataforma.
   const applyOtaUpdate = async () => {
+    if (isNativeShell()) {
+      const release = latestRelease || (await fetchLatestRelease(false));
+      openExternalUrl(release ? pickDownloadUrl(release) : 'https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/latest');
+      return;
+    }
     setIsUpdating(true);
     setUpdateStatusMessage('Descargando e integrando componentes en vivo...');
     try {
-      // Limpiar caches de Service Worker / CacheStorage
       if ('caches' in window) {
         const keys = await caches.keys();
         await Promise.all(keys.map((k) => caches.delete(k)));
       }
-      await new Promise((r) => setTimeout(r, 1200));
+      try {
+        const regs = await navigator.serviceWorker?.getRegistrations?.();
+        await Promise.all((regs || []).map((r) => r.update().catch(() => undefined)));
+      } catch { }
       setUpdateStatusMessage('¡Actualización completada con éxito! Reiniciando visualizador...');
       setTimeout(() => {
         window.location.reload();
-      }, 800);
+      }, 600);
     } catch (e) {
       setUpdateStatusMessage('Error al aplicar actualización interna.');
       setIsUpdating(false);
@@ -465,6 +492,7 @@ export const useAppUpdate = () => {
     isChecking,
     isUpdating,
     updateAvailable,
+    latestRelease,
     updateStatusMessage,
     permissions,
     refreshPermissions,

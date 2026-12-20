@@ -609,13 +609,20 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
         targetParams.autoParamRatioLeveler = 35 + Math.random() * 35;
         targetParams.autoOffscreenFade = Math.random() > 0.2;
       } else if (mode === 'dj') {
-        // Dedicated Modo DJ geometry: líneas geométricas rectas con punch rítmico y profundidad hacia el fondo
-        targetParams.k = Math.random() < 0.55
+        // Dedicated Modo DJ geometry: líneas geométricas rectas con punch rítmico y profundidad hacia el fondo.
+        // Estabilidad: el régimen (espiral hacia el fondo k<1 / expansiva k>1) se mantiene casi siempre
+        // entre regeneraciones; antes se sorteaba en cada una (cada 1.5–3 s) y el cambio de régimen se veía
+        // como un tirón que sacaba la animación de su centro y la devolvía. El centro queda fijo (z0 = 0):
+        // el pulso rítmico lo aportan el audio, el grosor y la profundidad.
+        const prevKForRegime = (prev.autoPilot && typeof prev.targetK === 'number') ? prev.targetK : prev.k;
+        const prevInward = (prevKForRegime ?? 1.005) < 1.0;
+        const djInward = Math.random() < (prevInward ? 0.9 : 0.1);
+        targetParams.k = djInward
           ? 0.991 + metrics.bass * 0.0065
           : 1.0035 + metrics.bass * 0.0065 + metrics.mid * 0.0018;
         targetParams.psi = pickStraightGeometricPsi(prev.psi, (0.25 + metrics.mid * 0.75) * (Math.PI / 2));
-        targetParams.z0_r = metrics.bass > 0.65 ? (Math.random() - 0.5) * (metrics.bass * 0.14) : 0;
-        targetParams.z0_i = metrics.bass > 0.65 ? (Math.random() - 0.5) * (metrics.bass * 0.14) : 0;
+        targetParams.z0_r = 0;
+        targetParams.z0_i = 0;
 
         targetParams.autoTimeDelayMode = 'smart';
         targetParams.autoTimeDelay = 1.5 + Math.random() * 1.5;
@@ -645,6 +652,16 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
           targetParams.distanceZoom = 0.55 + (metrics.mid * 0.85);
           targetParams.spiralThickness = 1.05 + (metrics.mid * 0.55);
         }
+        // Profundidad sin saltos: cada regeneración cambia como mucho ×1.5 la escala anterior.
+        const limitRatio = (prevVal: number | undefined, target: number, maxRatio: number) => {
+          if (typeof prevVal !== 'number' || !Number.isFinite(prevVal) || prevVal <= 0) return target;
+          return Math.min(prevVal * maxRatio, Math.max(prevVal / maxRatio, target));
+        };
+        const prevZoomRef = prev.autoPilot && typeof prev.targetZoom === 'number' ? prev.targetZoom : prev.zoom;
+        const prevDistRef = prev.autoPilot && typeof prev.targetDistanceZoom === 'number' ? prev.targetDistanceZoom : prev.distanceZoom;
+        targetParams.zoom = limitRatio(prevZoomRef, targetParams.zoom as number, 1.5);
+        targetParams.distanceZoom = limitRatio(prevDistRef, targetParams.distanceZoom as number, 1.5);
+        targetParams.iter = Math.round(limitRatio(prev.iter, targetParams.iter as number, 1.18));
       } else if (mode === 'sacred') {
         targetParams.k = pickDualK(0.993, 0.9978, 1.0018, 1.0068, 0.5);
         targetParams.psi = pickStraightGeometricPsi(prev.psi, (Math.PI / 4) * (0.5 + metrics.mid * 0.5));
@@ -1334,6 +1351,8 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
     
     // Smoothness also affects duration: smoother = longer duration
     tweenDuration = tweenDuration * (0.5 + finalSmoothness);
+    // Modo DJ: la geometría nunca salta de golpe (el golpe rítmico lo da el audio en tiempo real).
+    if (isDJ) tweenDuration = Math.max(tweenDuration, 900);
 
     // Remove locked params
     if (prev.lockedParams && prev.lockedParams.length > 0) {
@@ -2762,7 +2781,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                             onChange={(e) => onSelectCamera(e.target.value)}
                             className="liquid-select-native !py-1.5 !text-xs"
                           >
-                            <option value="">Cámara Frontal Automática</option>
+                            <option value="">Automática (gran angular si existe)</option>
                             {availableCameras.map((cam, idx) => (
                               <option key={cam.deviceId} value={cam.deviceId}>
                                 {cam.label || `Cámara ${idx + 1}`}
