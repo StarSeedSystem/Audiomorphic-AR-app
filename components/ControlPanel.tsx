@@ -29,6 +29,7 @@ import ProfileMenu from './ProfileMenu';
 import LiquidSelect from './LiquidSelect';
 import LiquidSlider from './LiquidSlider';
 import StarSeedSymbol from './StarSeedSymbol';
+import LanguageMenu from './LanguageMenu';
 
 const normalizeDiscreteNumericParam = (k: keyof VisualizerParams, val: number): number => {
   if (k === 'rootNote') return (((Math.round(val) % 12) + 12) % 12);
@@ -2834,6 +2835,8 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                 </div>,
                 document.body
               )}
+
+            <LanguageMenu />
 
             <button
               onClick={toggleAudio}
