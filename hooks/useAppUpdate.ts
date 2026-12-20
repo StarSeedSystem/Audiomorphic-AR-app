@@ -71,9 +71,9 @@ export interface HardwarePermissionsState {
   fullscreen: boolean;  // Fullscreen API available
 }
 
-export const CURRENT_APP_VERSION = '1.6.1';
-export const CURRENT_BUILD_DATE = '2026-12-19';
-export const CURRENT_NATIVE_CONTAINER = '1.6.1';
+export const CURRENT_APP_VERSION = '1.6.2';
+export const CURRENT_BUILD_DATE = '2026-12-20';
+export const CURRENT_NATIVE_CONTAINER = '1.6.2';
 
 const GITHUB_REPO_URL = 'https://github.com/StarSeedSystem/Audiomorphic-AR-app';
 const GOOGLE_DRIVE_MIRROR = 'https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing';
@@ -122,6 +122,20 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
 };
 
 export const CHANGELOG_HISTORY: VersionChangelog[] = [
+  {
+    version: '1.6.2',
+    date: '2026-12-20',
+    type: 'native_required',
+    title: 'Presets por géneros musicales, selector de idioma, NFT Pioneros v2 y más estabilidad',
+    notes: [
+      'Catálogo público de 204 presets en 38 carpetas de géneros musicales y nuevo explorador de la librería en Ajustes Automáticos.',
+      'Selector de idioma en el menú con traducción en vivo: 17 idiomas sin internet y unos 80 más bajo demanda.',
+      'NFT Pioneros v2: símbolo StarSeed 3D rediseñado y 12 tarjetas únicas, cada una con su geometría sagrada.',
+      'Aviso de actualización real: la app detecta la nueva versión publicada y ofrece el instalador de tu dispositivo.',
+      'Hub sin parpadeos, modo Cristal 3D más sensible con autocentrado y más giro en el icono StarSeed y las tarjetas NFT.',
+      'Cámara 3D automática con la cámara frontal más gran angular disponible y Modo DJ con el centro fijo y profundidad sin saltos.',
+    ],
+  },
   {
     version: '1.6.1',
     date: '2026-12-19',

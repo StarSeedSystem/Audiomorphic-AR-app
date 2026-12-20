@@ -193,7 +193,7 @@ export async function testSpotifyMcpConnection(endpointUrl: string): Promise<Spo
     await jsonRpc(url, 'initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
-      clientInfo: { name: 'Audiomorphic-StarSeed', version: '1.6.1' },
+      clientInfo: { name: 'Audiomorphic-StarSeed', version: '1.6.2' },
     }).catch(() => null);
 
     const { result, rttMs } = await jsonRpc(url, 'tools/list', {});
