@@ -29,6 +29,8 @@ import ProfileMenu from './ProfileMenu';
 import LiquidSelect from './LiquidSelect';
 import LiquidSlider from './LiquidSlider';
 import StarSeedSymbol from './StarSeedSymbol';
+import LibraryExplorer from './LibraryExplorer';
+import { presetEnergy, presetGeometryLabels, parsePresetParams } from '../lib/presetMeta';
 
 const normalizeDiscreteNumericParam = (k: keyof VisualizerParams, val: number): number => {
   if (k === 'rootNote') return (((Math.round(val) % 12) + 12) % 12);
@@ -1728,6 +1730,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
     movePresetToFolder,
     savePreset, 
     addPresetFromLibrary,
+    updatePreset,
     deletePreset: deleteCloudPresetFromServer, 
     exportPresets,
     importPresets,
@@ -1956,7 +1959,14 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
     const paramsToSave = libTarget.params;
     const categoryToSave = libTarget.category || 'custom';
 
-    await addPresetFromLibrary(title, paramsToSave as any, folderToSave, categoryToSave);
+    const parsedForMeta = parsePresetParams(paramsToSave);
+    await addPresetFromLibrary(title, paramsToSave as any, folderToSave, categoryToSave, libTarget.description, {
+      author: libTarget.author?.name || libTarget.author,
+      sourceId: libTarget.id,
+      sourceFolder: libTarget.folderPath || libTarget.folder,
+      energy: presetEnergy(libTarget.description, parsedForMeta),
+      tags: presetGeometryLabels(parsedForMeta),
+    });
     setSelectedFolder(folderToSave || 'none');
     setLibraryAddSuccessMessage(`¡Preset "${title}" guardado con éxito${folderToSave ? ` en la carpeta "${folderToSave}"` : ' en tu biblioteca'}!`);
     setTimeout(() => {
@@ -3465,117 +3475,33 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                       </div>
                     </div>
 
-                    {/* Selector / Picker de Presets de la Librería */}
+                    {/* Explorador de la Librería de Presets: carpetas, ficha editable y guardado en carpetas personales */}
                     {showLibraryPicker && (
-                      <div className="mb-3 p-3 bg-black/90 border border-purple-500/40 rounded-xl space-y-2.5 animate-in fade-in duration-200 shadow-[0_0_25px_rgba(168,85,247,0.25)]">
-                        <div className="flex items-center justify-between pb-1 border-b border-white/10">
-                          <div className="flex items-center gap-1.5">
-                            <Sparkles size={13} className="text-purple-400" />
-                            <span className="text-xs font-bold text-white">Catálogo de Librería</span>
-                            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                              {DEFAULT_PRESETS.length} presets
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {onOpenInfo && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowLibraryPicker(false);
-                                  onOpenInfo('presets');
-                                }}
-                                className="text-[10px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
-                                title="Abrir Librería completa con comentarios y recomendaciones"
-                              >
-                                <span>Ver comunidad</span>
-                                <ExternalLink size={10} />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setShowLibraryPicker(false)}
-                              className="text-gray-400 hover:text-white text-xs px-1 cursor-pointer"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="relative flex-1">
-                            <Search size={11} className="absolute left-2.5 top-1/2 transform -translate-y-1/2 text-gray-500" />
-                            <input
-                              type="text"
-                              value={librarySearch}
-                              onChange={(e) => setLibrarySearch(e.target.value)}
-                              placeholder="Buscar en la librería oficial..."
-                              className="w-full pl-7 pr-2 py-1 bg-black/50 border border-white/10 rounded text-[11px] text-white placeholder-gray-500 outline-none focus:border-purple-400"
-                            />
-                          </div>
-                          <select
-                            value={libraryCategory}
-                            onChange={(e) => setLibraryCategory(e.target.value)}
-                            className="bg-black/50 border border-white/10 rounded px-2 py-1 text-[11px] text-gray-300 outline-none cursor-pointer"
-                          >
-                            <option value="all">Todas</option>
-                            <option value="genesis">Génesis</option>
-                            <option value="harmonic">Armónicos</option>
-                            <option value="drift">Deriva</option>
-                            <option value="quantum">Cuántica</option>
-                            <option value="genre">Géneros Musicales</option>
-                          </select>
-                        </div>
-                        <div className="max-h-48 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
-                          {DEFAULT_PRESETS
-                            .filter(p => {
-                              const matchesCat = libraryCategory === 'all' || p.category === libraryCategory;
-                              const matchesQ = !librarySearch.trim() || p.title.toLowerCase().includes(librarySearch.toLowerCase()) || p.description.toLowerCase().includes(librarySearch.toLowerCase());
-                              return matchesCat && matchesQ;
-                            })
-                            .map(item => (
-                              <div key={item.id} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/5 flex items-center justify-between gap-2">
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-[11px] font-bold text-gray-200 truncate">{item.title}</span>
-                                    <span className="text-[9px] uppercase font-mono px-1 rounded bg-white/10 text-cyan-300">
-                                      {item.category}
-                                    </span>
-                                  </div>
-                                  <p className="text-[10px] text-gray-400 truncate">{item.description}</p>
-                                </div>
-                                 <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                                   <button
-                                     type="button"
-                                     onClick={() => {
-                                       setActiveSelectedLibraryPreset(item);
-                                       setTargetFolderForSelectedLibraryPreset(selectedFolder === 'all' || selectedFolder === 'none' ? '' : selectedFolder);
-                                       setShowLibraryPicker(false);
-                                     }}
-                                     className="px-2.5 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border border-cyan-400/30 text-[10px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
-                                     title="Seleccionar preset para colocar sobre la barra de folders"
-                                   >
-                                     <Check size={11} />
-                                     <span>Seleccionar</span>
-                                   </button>
-                                   <button
-                                     type="button"
-                                     onClick={async () => {
-                                       const target = selectedFolder === 'all' || selectedFolder === 'none' ? '' : selectedFolder;
-                                       await addPresetFromLibrary(item.title, item.params, target, item.category);
-                                       setLibraryAddSuccessMessage(`¡"${item.title}" agregado a tu biblioteca!`);
-                                       setTimeout(() => setLibraryAddSuccessMessage(null), 3000);
-                                       setShowLibraryPicker(false);
-                                     }}
-                                     className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold transition-colors shadow-[0_0_10px_rgba(168,85,247,0.4)] flex items-center gap-1 cursor-pointer"
-                                     title="Agregar este preset a tu carpeta"
-                                   >
-                                     <FolderPlus size={11} />
-                                     <span>Agregar a carpeta</span>
-                                   </button>
-                                 </div>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
+                      <LibraryExplorer
+                        libraryPresets={DEFAULT_PRESETS}
+                        personalPresets={cloudPresets}
+                        personalFolders={folders}
+                        defaultTargetFolder={selectedFolder === 'all' || selectedFolder === 'none' ? '' : selectedFolder}
+                        onClose={() => setShowLibraryPicker(false)}
+                        onApply={(item, editedParams) => {
+                          if (item.origin === 'library' && item.library) {
+                            handleApplyLibraryPreset({ ...item.library, params: editedParams });
+                          } else if (item.personal) {
+                            handleApplyPresetItem({ ...item.personal, params: JSON.stringify(editedParams) });
+                          }
+                        }}
+                        onSelectLibrary={(record) => {
+                          setActiveSelectedLibraryPreset(record);
+                          setTargetFolderForSelectedLibraryPreset(selectedFolder === 'all' || selectedFolder === 'none' ? '' : selectedFolder);
+                        }}
+                        onSaveToFolder={async (req) => {
+                          await addPresetFromLibrary(req.name, req.params, req.folder, req.category, req.description, req.meta);
+                          if (req.folder) setSelectedFolder(req.folder);
+                        }}
+                        onUpdatePersonal={async (id, patch) => {
+                          await updatePreset(id, patch);
+                        }}
+                      />
                     )}
 
                     {/* Preset Seleccionado de la Librería (SOBRE LA BARRA DE LOS FOLDERS) */}
