@@ -3521,6 +3521,7 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
                             <option value="harmonic">Armónicos</option>
                             <option value="drift">Deriva</option>
                             <option value="quantum">Cuántica</option>
+                            <option value="genre">Géneros Musicales</option>
                           </select>
                         </div>
                         <div className="max-h-48 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">

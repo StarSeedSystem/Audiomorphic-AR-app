@@ -66,7 +66,7 @@ export interface AudiomorphicPresetRecord {
   id: string;
   title: string;
   description: string;
-  category: 'genesis' | 'harmonic' | 'drift' | 'quantum' | 'community' | 'custom' | 'rhythmic' | 'sacred' | 'essentials';
+  category: 'genesis' | 'harmonic' | 'drift' | 'quantum' | 'community' | 'custom' | 'rhythmic' | 'sacred' | 'essentials' | 'genre';
   author: {
     id?: string;
     name: string;

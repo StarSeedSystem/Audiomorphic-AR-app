@@ -2153,6 +2153,7 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                   { id: 'drift', label: 'Deriva & Fluidez' },
                   { id: 'quantum', label: 'Cuántica & Dimensión' },
                   { id: 'community', label: 'Comunidad' },
+                  { id: 'genre', label: '🎵 Géneros Musicales' },
                 ].map((cat) => (
                   <button
                     key={cat.id}
@@ -2175,8 +2176,8 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                   .filter((p) => {
                     if (selectedCategory === 'all') return true;
                     if (selectedCategory === 'essentials') return p.category === 'essentials' || p.folderPath?.includes('Audiomorphic Essentials') || p.id?.startsWith('essential_');
-                    if (selectedCategory === 'sacred') return p.category === 'genesis' || (p.params as any)?.sacredGeometryEnabled;
-                    if (selectedCategory === 'rhythmic') return (p.params as any)?.autoRandomMode === 'rhythmic' || (p.params as any)?.autoRandomOnBeat;
+                    if (selectedCategory === 'sacred') return p.category !== 'genre' && (p.category === 'genesis' || (p.params as any)?.sacredGeometryEnabled);
+                    if (selectedCategory === 'rhythmic') return p.category !== 'genre' && ((p.params as any)?.autoRandomMode === 'rhythmic' || (p.params as any)?.autoRandomOnBeat);
                     return p.category === selectedCategory;
                   })
                   .map((preset) => {

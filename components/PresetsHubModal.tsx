@@ -24,11 +24,13 @@ import {
   Cpu,
   RefreshCw,
   HardDrive,
-  WifiOff
+  WifiOff,
+  FolderOpen
 } from 'lucide-react';
 import { VisualizerParams } from '../types';
 import { AudiomorphicPresetRecord } from '../lib/starseedDb';
 import { DEFAULT_PRESETS } from '../lib/defaultPresets';
+import { GENRE_FOLDERS, genreFolderNameFromPath } from '../lib/genrePresets';
 import { usePresets, Preset, ESSENTIALS_FOLDER_NAME } from '../hooks/usePresets';
 import { usePresetCommunity, MusicRecommendationType } from '../hooks/usePresetCommunity';
 import { UseStarSeedSyncResult } from '../hooks/useStarSeedSync';
@@ -57,6 +59,7 @@ export const PRESET_CATEGORIES_CONFIG = [
   { id: 'drift', label: 'Deriva & Fluidez' },
   { id: 'quantum', label: 'Cuántica & Dimensión' },
   { id: 'community', label: 'Comunidad' },
+  { id: 'genre', label: '🎵 Géneros Musicales' },
 ];
 
 const PresetsHubModal: React.FC<PresetsHubModalProps> = ({
@@ -105,6 +108,7 @@ const PresetsHubModal: React.FC<PresetsHubModalProps> = ({
   // TAB 1: LIBRERÍA STATE
   // -------------------------------------------------------------
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedGenreFolder, setSelectedGenreFolder] = useState<string>('all');
   const [librarySearch, setLibrarySearch] = useState<string>('');
   const [expandedCardSection, setExpandedCardSection] = useState<Record<string, 'none' | 'music' | 'comments'>>({});
   const [folderPickerPresetId, setFolderPickerPresetId] = useState<string | null>(null);
@@ -173,9 +177,12 @@ const PresetsHubModal: React.FC<PresetsHubModalProps> = ({
     let matchesCat = true;
     if (selectedCategory !== 'all') {
       if (selectedCategory === 'sacred') {
-        matchesCat = preset.category === 'genesis' || !!(preset.params as any)?.sacredGeometryEnabled;
+        matchesCat = preset.category !== 'genre' && (preset.category === 'genesis' || !!(preset.params as any)?.sacredGeometryEnabled);
       } else if (selectedCategory === 'rhythmic') {
-        matchesCat = (preset.params as any)?.autoRandomMode === 'rhythmic' || !!(preset.params as any)?.autoRandomOnBeat;
+        matchesCat = preset.category !== 'genre' && ((preset.params as any)?.autoRandomMode === 'rhythmic' || !!(preset.params as any)?.autoRandomOnBeat);
+      } else if (selectedCategory === 'genre') {
+        matchesCat = preset.category === 'genre' &&
+          (selectedGenreFolder === 'all' || genreFolderNameFromPath(preset.folderPath) === selectedGenreFolder);
       } else {
         matchesCat = preset.category === selectedCategory;
       }
@@ -483,6 +490,27 @@ const PresetsHubModal: React.FC<PresetsHubModalProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Carpetas de géneros musicales */}
+              {selectedCategory === 'genre' && (
+                <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar flex-nowrap min-w-0">
+                  {[{ key: 'all', name: 'Todas las carpetas' }, ...GENRE_FOLDERS].map((folder) => (
+                    <button
+                      key={folder.key}
+                      type="button"
+                      onClick={() => setSelectedGenreFolder(folder.key === 'all' ? 'all' : folder.name)}
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 flex items-center gap-1 ${
+                        (folder.key === 'all' ? selectedGenreFolder === 'all' : selectedGenreFolder === folder.name)
+                          ? 'bg-purple-500/30 text-purple-100 border border-purple-400/50'
+                          : 'bg-white/5 text-gray-400 hover:text-white border border-white/5'
+                      }`}
+                    >
+                      <FolderOpen className="w-3 h-3" />
+                      {folder.name}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Presets Grid */}
@@ -491,7 +519,7 @@ const PresetsHubModal: React.FC<PresetsHubModalProps> = ({
                 <div className="p-8 text-center bg-white/5 rounded-2xl border border-white/10">
                   <p className="text-sm text-gray-300 mb-2">No se encontraron presets con los criterios de búsqueda.</p>
                   <button
-                    onClick={() => { setSelectedCategory('all'); setLibrarySearch(''); }}
+                    onClick={() => { setSelectedCategory('all'); setSelectedGenreFolder('all'); setLibrarySearch(''); }}
                     className="text-xs text-cyan-400 hover:underline cursor-pointer"
                   >
                     Restablecer filtros de búsqueda
