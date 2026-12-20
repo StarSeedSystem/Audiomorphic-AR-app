@@ -29,7 +29,16 @@ export interface Preset {
   updatedAt?: number;
   folder?: string;
   category?: string;
+  /** Datos de origen cuando el preset se copió desde la librería (todos opcionales). */
+  author?: string;
+  sourceId?: string;
+  sourceFolder?: string;
+  energy?: number;
+  tags?: string[];
 }
+
+/** Información extra que acompaña a un preset copiado desde la librería. */
+export type PresetSourceMeta = Pick<Preset, 'author' | 'sourceId' | 'sourceFolder' | 'energy' | 'tags'>;
 
 export interface StarSeedProfile {
   id: string;
@@ -74,7 +83,7 @@ export interface AudiomorphicPresetRecord {
   id: string;
   title: string;
   description: string;
-  category: 'genesis' | 'harmonic' | 'drift' | 'quantum' | 'community' | 'custom' | 'rhythmic' | 'sacred' | 'essentials';
+  category: 'genesis' | 'harmonic' | 'drift' | 'quantum' | 'community' | 'custom' | 'rhythmic' | 'sacred' | 'essentials' | 'genre';
   author: {
     id?: string;
     name: string;

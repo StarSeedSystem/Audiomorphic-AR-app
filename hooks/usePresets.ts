@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { VisualizerParams } from '../types';
-import { Preset } from '../lib/starseedDb';
+import { Preset, PresetSourceMeta } from '../lib/starseedDb';
 import { supabase } from '../lib/supabaseClient';
 import {
   AUDIOMORPHIC_ESSENTIALS_PRESETS,
@@ -676,7 +676,8 @@ export const usePresets = () => {
       paramsObj: Record<string, unknown> | VisualizerParams,
       folder?: string,
       category?: string,
-      description?: string
+      description?: string,
+      meta?: PresetSourceMeta
     ): Promise<Preset> => {
       const trimmed = name.trim();
       const resolvedFolder = folder || '';
@@ -691,6 +692,11 @@ export const usePresets = () => {
         updatedAt: Date.now(),
         folder: resolvedFolder,
         category: resolvedCat,
+        ...(meta?.author ? { author: meta.author } : {}),
+        ...(meta?.sourceId ? { sourceId: meta.sourceId } : {}),
+        ...(meta?.sourceFolder ? { sourceFolder: meta.sourceFolder } : {}),
+        ...(typeof meta?.energy === 'number' ? { energy: meta.energy } : {}),
+        ...(meta?.tags && meta.tags.length ? { tags: meta.tags } : {}),
       };
       const nextFolders =
         resolvedFolder && !storeState.folders.includes(resolvedFolder)
@@ -700,6 +706,37 @@ export const usePresets = () => {
       setStore({ folders: nextFolders, presets: nextPresets });
       scheduleBrainPush();
       return preset;
+    },
+    []
+  );
+
+  /** Actualiza nombre, descripción o ajustes de un preset personal (no toca los Essentials). */
+  const updatePreset = useCallback(
+    async (
+      id: string,
+      patch: { name?: string; description?: string; params?: Record<string, unknown> | VisualizerParams; folder?: string }
+    ): Promise<Preset | null> => {
+      if (ESSENTIAL_IDS.has(id)) return null;
+      const current = storeState.presets.find((p) => p.id === id);
+      if (!current) return null;
+      const updated: Preset = {
+        ...current,
+        ...(patch.name && patch.name.trim() ? { name: patch.name.trim() } : {}),
+        ...(patch.description !== undefined ? { description: patch.description.trim() || undefined } : {}),
+        ...(patch.params ? { params: JSON.stringify(patch.params) } : {}),
+        ...(patch.folder !== undefined ? { folder: patch.folder } : {}),
+        updatedAt: Date.now(),
+      };
+      const nextFolders =
+        updated.folder && !storeState.folders.includes(updated.folder)
+          ? [...storeState.folders, updated.folder]
+          : storeState.folders;
+      setStore({
+        folders: nextFolders,
+        presets: storeState.presets.map((p) => (p.id === id ? updated : p)),
+      });
+      scheduleBrainPush();
+      return updated;
     },
     []
   );
@@ -880,6 +917,7 @@ export const usePresets = () => {
     loading: state.loading,
     savePreset,
     addPresetFromLibrary,
+    updatePreset,
     deletePreset,
     exportPresets,
     importPresets,

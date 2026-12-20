@@ -1,5 +1,6 @@
 import { AudiomorphicPresetRecord } from './starseedDb';
 import { enrichPresetWithHarmonicStroke } from './harmonicSpiralStroke';
+import { GENRE_PRESETS } from './genrePresets';
 
 const RAW_DEFAULT_PRESETS: AudiomorphicPresetRecord[] = [
   // =========================================================================
@@ -1184,7 +1185,7 @@ const RAW_DEFAULT_PRESETS: AudiomorphicPresetRecord[] = [
   },
 ];
 
-export const DEFAULT_PRESETS: AudiomorphicPresetRecord[] = RAW_DEFAULT_PRESETS.map((preset) => ({
+export const DEFAULT_PRESETS: AudiomorphicPresetRecord[] = [...RAW_DEFAULT_PRESETS, ...GENRE_PRESETS].map((preset) => ({
   ...preset,
   params: enrichPresetWithHarmonicStroke(preset.params as Record<string, any>, {
     id: preset.id,
