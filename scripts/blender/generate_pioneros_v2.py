@@ -47,9 +47,10 @@ PHI = (1.0 + 5.0 ** 0.5) / 2.0
 # Card layout constants (metres, card lies in XY, front faces +Z)
 # ---------------------------------------------------------------------------
 HW, HH, CR = 0.315, 0.440, 0.040          # card half width / half height / corner radius
-SYM_R, SYM_D = 0.128, 0.122               # symbol circle radius / circle centre offset (±y)
-DIA_W = 0.112                             # diamond half width
-DIA_APEX = SYM_D + SYM_R * 0.985          # diamond apex height
+# StarSeed symbol = vesica piscis: two circles of radius SYM_R with centres SYM_R apart
+# (±SYM_R/2 on y). Total height 3·SYM_R (pole to pole), width 2·SYM_R.
+SYM_R = 0.160
+SYM_BAND = 0.011                          # width of each circle's metal ring
 
 
 def col(hex_or_tuple, a=1.0):
@@ -886,107 +887,189 @@ def make_materials(spec):
 # ---------------------------------------------------------------------------
 # The redesigned StarSeed 3D symbol
 # ---------------------------------------------------------------------------
+def lens_pts(r, n=48):
+    """Vesica piscis lens of the two symbol circles (centres at y=+-r/2, radius r).
+
+    Top lid = arc of the LOWER circle, bottom lid = arc of the UPPER circle.
+    Tips at (+-sqrt(3)/2 r, 0), height = r.  Counter-clockwise from the right tip.
+    """
+    pts = []
+    a0 = math.radians(30.0)
+    for i in range(n):            # top lid: lower circle, angle 30 -> 150 deg
+        a = a0 + (math.pi - 2 * a0) * i / n
+        pts.append((r * math.cos(a), -r / 2 + r * math.sin(a)))
+    for i in range(n):            # bottom lid: upper circle, angle 210 -> 330 deg
+        a = math.pi + a0 + (math.pi - 2 * a0) * i / n
+        pts.append((r * math.cos(a), r / 2 + r * math.sin(a)))
+    return pts
+
+
+def gable_triangle(bm, apex, left, right, z0, height, inset=0.0):
+    """Triangle tile with a ridge from the apex to the middle of its base (two flat facets),
+    which reproduces the light/shadow halves of each colour wedge of the original symbol."""
+    cx = (apex[0] + left[0] + right[0]) / 3.0
+    cy = (apex[1] + left[1] + right[1]) / 3.0
+
+    def ins(p):
+        return (cx + (p[0] - cx) * (1 - inset), cy + (p[1] - cy) * (1 - inset))
+
+    a, l, r = ins(apex), ins(left), ins(right)
+    mid = ((l[0] + r[0]) / 2, (l[1] + r[1]) / 2)
+    ba, bl, br = (bm.verts.new((p[0], p[1], z0)) for p in (a, l, r))
+    bmid = bm.verts.new((mid[0], mid[1], z0))
+    ta = bm.verts.new((a[0], a[1], z0 + height * 0.55))
+    tl = bm.verts.new((l[0], l[1], z0 + height * 0.25))
+    tr = bm.verts.new((r[0], r[1], z0 + height * 0.25))
+    tm = bm.verts.new((mid[0], mid[1], z0 + height))
+    bm.faces.new([ba, br, bmid, bl])
+    bm.faces.new([ta, tl, tm])
+    bm.faces.new([ta, tm, tr])
+    bm.faces.new([bl, bmid, tm, tl])
+    bm.faces.new([bmid, br, tr, tm])
+    bm.faces.new([br, ba, ta, tr])
+    bm.faces.new([ba, bl, tl, ta])
+
+
+def gable_disc(bm, r, z0, z_edge, z_ridge, n=128):
+    """Disc whose two halves meet in a soft vertical crease (the two-tone halves of the original)."""
+    pts = circle_pts(0, 0, r, n, math.pi / 2)      # starts at the top, counter-clockwise
+    half = n // 2
+    rim_b = [bm.verts.new((x, y, z0)) for x, y in pts]
+    rim_t = [bm.verts.new((x, y, z_edge)) for x, y in pts]
+    ridge = {0: rim_t[0], half: rim_t[half]}
+    for i in range(1, half):
+        y = pts[i][1]
+        h = math.sqrt(max(r * r - y * y, 0.0)) / r
+        ridge[i] = bm.verts.new((0.0, y, z_edge + (z_ridge - z_edge) * h))
+
+    def rv(i):                                     # ridge vertex at the same height as rim vertex i
+        return ridge[i] if i <= half else ridge[n - i]
+
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new([rim_b[i], rim_b[j], rim_t[j], rim_t[i]])
+        quad = [rim_t[i], rim_t[j], rv(j), rv(i)]
+        uniq = []
+        for v in quad:
+            if v not in uniq:
+                uniq.append(v)
+        if len(uniq) >= 3:
+            bm.faces.new(uniq)
+    bm.faces.new(list(reversed(rim_b)))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+
 def build_symbol(spec, m, collection, z0=0.0):
-    """Two Light/Matter discs with a figure-8 metal bezel, RGB/RYB double-trinity diamond and the eye."""
+    """StarSeed symbol rebuilt on the construction of the original 2D emblem:
+
+    * Vesica piscis: two circles of radius r whose centres are r apart (each passes through
+      the other's centre). Upper = Light (white, RGB additive primaries); lower = Matter
+      (black, RYB pigment primaries).
+    * Diamond = two equilateral triangles sharing the common chord of the vesica. Their apexes
+      are the outer poles (0, +-3r/2) and the chord ends (+-sqrt(3)/2 r, 0); each triangle is
+      inscribed in its own circle.
+    * Inner division lines run from each pole through (+-r/2, -+r/2) and meet the chord at
+      +-3/8 r, so the middle wedge (green / yellow) is ~28 deg and the side wedges ~16 deg.
+    * The eye IS the vesica lens: its lids are the arcs of the two circles, its tips are the
+      diamond's side vertices; the iris (radius r/2) is inscribed in the lens; the catchlight
+      sits up-right at (0.22r, 0.21r), radius ~0.11r.
+    """
     objs = []
-    r, d = SYM_R, SYM_D
-    band = 0.016
+    r, d = SYM_R, SYM_R / 2.0           # circle radius, centre offset (centres r apart)
+    s3 = math.sqrt(3.0) / 2.0
+    band = SYM_BAND
 
-    # Discs (origin at each disc centre so anisotropic brushing is circular around it)
-    for tag, cy, zt in (("upper", d, 0.0105), ("lower", -d, 0.0095)):
+    # Discs, each with a vertical crease (light / shade halves)
+    for tag, cy in (("upper", d), ("lower", -d)):
         bm = bmesh.new()
-        bm_prism(bm, circle_pts(0, 0, r - 0.002, 128), z0 + 0.004, z0 + zt)
+        gable_disc(bm, r - 0.001, z0 + 0.002, z0 + 0.0075, z0 + 0.0115)
         o = obj_from_bm("Vesica" + ("UpperLight" if tag == "upper" else "LowerMatter"), bm, m[tag], collection,
-                        location=(0, cy, 0))
-        bevel(o, 0.0012, 3)
+                        smooth=False, location=(0, cy, 0))
         objs.append(o)
 
-    # Figure-8 bezel: two thick bands. Upper overlaps lower at the waist.
-    for tag, cy, zb in (("Top", d, 0.0), ("Bot", -d, -0.0015)):
+    # Rings: the full outlines of both circles. Where they cross inside the other disc they become
+    # the eyelids, exactly like the line work of the original.
+    for tag, cy, zb in (("Top", d, 0.0), ("Bot", -d, -0.0012)):
         bm = bmesh.new()
-        bm_band(bm, circle_pts(0, 0, r + band * 0.55, 144), circle_pts(0, 0, r - band * 0.45, 144), z0 + 0.004 + zb, z0 + 0.019 + zb)
+        bm_band(bm, circle_pts(0, 0, r + band * 0.5, 160), circle_pts(0, 0, r - band * 0.5, 160),
+                z0 + 0.019 + zb, z0 + 0.030 + zb)
         o = obj_from_bm(f"SymbolBezel_{tag}", bm, m["ring"], collection, location=(0, cy, 0))
-        bevel(o, 0.0028, 3, 30.0)
+        bevel(o, 0.0022, 3, 30.0)
         objs.append(o)
 
-    # Diamond geometry
-    A_up, A_dn = (0.0, DIA_APEX), (0.0, -DIA_APEX)
-    L, R = (-DIA_W, 0.0), (DIA_W, 0.0)
-    xm = DIA_W * 0.34
+    # Diamond (two equilateral triangles)
+    A_up, A_dn = (0.0, 1.5 * r), (0.0, -1.5 * r)
+    L, R = (-s3 * r, 0.0), (s3 * r, 0.0)
+    xm = 0.375 * r
     ML, MR = (-xm, 0.0), (xm, 0.0)
-    zt = z0 + 0.0115
+    zt = z0 + 0.0118
     style = spec["symbol"]
 
     if style in ("glass", "enamel"):
         tiles = [
-            ("UpperTrinity_Red", A_up, L, ML, "red", False),
-            ("UpperTrinity_Green", A_up, ML, MR, "green", True),
-            ("UpperTrinity_Blue", A_up, MR, R, "blue", False),
-            ("LowerTrinity_Red", A_dn, L, ML, "red", False),
-            ("LowerTrinity_Yellow", A_dn, ML, MR, "yellow", True),
-            ("LowerTrinity_Blue", A_dn, MR, R, "blue", False),
+            ("UpperTrinity_Red", A_up, L, ML, "red"),
+            ("UpperTrinity_Green", A_up, ML, MR, "green"),
+            ("UpperTrinity_Blue", A_up, MR, R, "blue"),
+            ("LowerTrinity_Red", A_dn, L, ML, "red"),
+            ("LowerTrinity_Yellow", A_dn, ML, MR, "yellow"),
+            ("LowerTrinity_Blue", A_dn, MR, R, "blue"),
         ]
-        h = 0.010 if style == "glass" else 0.0035
-        for name, ap, lp, rp, key, ridge in tiles:
+        h = 0.0075 if style == "glass" else 0.0032
+        for name, ap, lp, rp, key in tiles:
             bm = bmesh.new()
-            faceted_triangle(bm, ap, lp, rp, zt, h * (1.25 if ridge else 1.0), ridge=(style == "glass"), inset=0.012)
+            gable_triangle(bm, ap, lp, rp, zt, h, inset=0.006)
             objs.append(obj_from_bm(name, bm, m["tri_" + key], collection, smooth=False))
-        # Came / cloisonné wires
         bm = bmesh.new()
-        wire_r = 0.0019 if style == "glass" else 0.0013
-        zw = zt + (0.004 if style == "glass" else 0.0035)
-        for p, q in ((A_up, L), (A_up, R), (A_dn, L), (A_dn, R), (A_up, ML), (A_up, MR), (A_dn, ML), (A_dn, MR), (L, R)):
+        wire_r = 0.0016 if style == "glass" else 0.0012
+        zw = zt + (0.0035 if style == "glass" else 0.003)
+        for p, q in ((A_up, L), (A_up, R), (A_dn, L), (A_dn, R), (A_up, ML), (A_up, MR), (A_dn, ML), (A_dn, MR)):
             bm_strut(bm, (p[0], p[1], zw), (q[0], q[1], zw), wire_r, 8)
-        for p in (A_up, A_dn, L, R):
+        for p in (A_up, A_dn):
             bm_sphere(bm, (p[0], p[1], zw), wire_r * 1.8, 12, 8)
         objs.append(obj_from_bm("DiamondCame", bm, m["came"], collection))
     else:
-        # Neon: dark inlaid diamond plate + glowing tubes converging to each apex
+        # Neon: dark inlaid diamond + one glowing tube along each wedge's bisector
         bm = bmesh.new()
         bm_prism(bm, [A_up, L, A_dn, R][::-1], zt - 0.001, zt + 0.0015)
         objs.append(obj_from_bm("DiamondInlay", bm, m["diamond_inlay"], collection, smooth=False))
-        for side, apex, keys in (("Upper", A_up, ("red", "green", "blue")), ("Lower", A_dn, ("red", "yellow", "blue"))):
-            s = 1 if side == "Upper" else -1
-            for i, key in enumerate(keys):
-                t = (i - 1)
-                x0 = t * DIA_W * 0.55
-                p0 = (x0, s * 0.060, zt + 0.006)
-                p1 = (t * DIA_W * 0.10, s * (DIA_APEX - 0.040), zt + 0.006)
+        for side, s, keys in (("Upper", 1, ("red", "green", "blue")), ("Lower", -1, ("red", "yellow", "blue"))):
+            for t, key in zip((-1, 0, 1), keys):
+                xb = t * (s3 + 0.375) / 2 * r          # wedge bisector foot on the chord
+                apex = (0.0, s * 1.5 * r)
+                # from just outside the lens to near the pole
+                def lerp(u):
+                    return (apex[0] + (xb - apex[0]) * u, apex[1] + (0.0 - apex[1]) * u)
+                lens_edge = 0.62 if t == 0 else 0.80
+                p0 = (*lerp(lens_edge), zt + 0.006)
+                p1 = (*lerp(0.14 if t == 0 else 0.22), zt + 0.006)
                 bm = bmesh.new()
-                bm_strut(bm, p0, p1, 0.0042, 12)
-                bm_sphere(bm, p0, 0.0042, 12, 8)
-                bm_sphere(bm, p1, 0.0042, 12, 8)
+                bm_strut(bm, p0, p1, 0.0040, 12)
+                bm_sphere(bm, p0, 0.0040, 12, 8)
+                bm_sphere(bm, p1, 0.0040, 12, 8)
                 objs.append(obj_from_bm(f"{side}Trinity_Neon{key.title()}", bm, m["tri_" + key], collection))
                 bm = bmesh.new()
-                bm_strut(bm, p0, p1, 0.0105, 16)
-                bm_sphere(bm, p0, 0.0105, 16, 10)
-                bm_sphere(bm, p1, 0.0105, 16, 10)
+                bm_strut(bm, p0, p1, 0.0100, 16)
+                bm_sphere(bm, p0, 0.0100, 16, 10)
+                bm_sphere(bm, p1, 0.0100, 16, 10)
                 halo = obj_from_bm(f"NeonHalo_{side}{key.title()}", bm, m["halo_" + key], collection)
                 halo["render_only"] = 1
         bm = bmesh.new()
-        for p, q in ((A_up, L), (A_up, R), (A_dn, L), (A_dn, R)):
-            bm_strut(bm, (p[0], p[1], zt + 0.003), (q[0], q[1], zt + 0.003), 0.0030, 10)
-        for p in (A_up, A_dn, L, R):
-            bm_sphere(bm, (p[0], p[1], zt + 0.003), 0.0050, 14, 8)
+        for p, q in ((A_up, L), (A_up, R), (A_dn, L), (A_dn, R), (A_up, ML), (A_up, MR), (A_dn, ML), (A_dn, MR)):
+            bm_strut(bm, (p[0], p[1], zt + 0.003), (q[0], q[1], zt + 0.003), 0.0022, 10)
+        for p in (A_up, A_dn):
+            bm_sphere(bm, (p[0], p[1], zt + 0.003), 0.0042, 14, 8)
         objs.append(obj_from_bm("DiamondCame", bm, m["came"], collection))
 
-    # Eye
-    ze = z0 + 0.021
-    rx, ry = DIA_W * 1.02, 0.052
-    bm = bmesh.new()
-    bm_band(bm, almond_pts(rx + 0.007, ry + 0.007, 96), almond_pts(rx - 0.001, ry - 0.001, 96), ze - 0.006, ze + 0.006)
-    lid = obj_from_bm("EyeLid", bm, m["ring"], collection)
-    bevel(lid, 0.0018, 3, 30.0)
-    objs.append(lid)
-
+    # Eye = the vesica lens itself (lids are the ring arcs above)
+    ze = z0 + 0.0225                    # sclera sits above the wedges, below the ring lids
     eye = spec["eye"]
+    rim = lens_pts(r - band * 0.2, 48)
     bm = bmesh.new()
-    rim = almond_pts(rx - 0.0005, ry - 0.0005, 64)
-    rv = [bm.verts.new((x, y, ze - 0.004)) for x, y in rim]
+    rv = [bm.verts.new((x, y, ze - 0.003)) for x, y in rim]
     rings = [rv]
-    for k, (f, dz) in enumerate(((0.80, 0.0055), (0.55, 0.0085), (0.28, 0.0098))):
-        rings.append([bm.verts.new((x * f, y * f, ze - 0.004 + dz)) for x, y in rim])
-    top = bm.verts.new((0, 0, ze + 0.0062))
+    for f, dz in ((0.82, 0.0035), (0.58, 0.0055), (0.30, 0.0065)):
+        rings.append([bm.verts.new((x * f, y * f, ze - 0.003 + dz)) for x, y in rim])
+    top = bm.verts.new((0, 0, ze + 0.0038))
     n = len(rim)
     for a_r, b_r in zip(rings[:-1], rings[1:]):
         for i in range(n):
@@ -1002,21 +1085,22 @@ def build_symbol(spec, m, collection, z0=0.0):
         sclera = obj_from_bm("EyeSclera", bm, m["sclera"], collection)
     objs.append(sclera)
 
-    pr = 0.0355
+    pr = r / 2.0 - band * 0.35          # iris inscribed in the lens (touches both lids)
     bm = bmesh.new()
-    bm_sphere(bm, (0, 0, ze + 0.004), pr, 48, 24, scale_z=0.62)
+    bm_sphere(bm, (0, 0, ze + 0.002), pr, 64, 28, scale_z=0.30)
     objs.append(obj_from_bm("EyePupil", bm, m["pupil"], collection))
     bm = bmesh.new()
-    bm_torus(bm, (0, 0, ze + 0.0045), pr + 0.0012, 0.0016, 96, 8)
+    bm_torus(bm, (0, 0, ze + 0.0025), pr + 0.0010, 0.0013, 128, 8)
     objs.append(obj_from_bm("EyeIrisRing", bm, m["iris_ring"], collection))
     if eye == "crystal_orb":
         bm = bmesh.new()
-        bm_ico(bm, (0, 0, ze + 0.006), pr + 0.0075, 2)
+        bm_ico(bm, (0, 0, ze + 0.004), pr + 0.004, 2)
         for v in bm.verts:
-            v.co.z = ze + 0.006 + (v.co.z - ze - 0.006) * 0.75
+            v.co.z = ze + 0.004 + (v.co.z - ze - 0.004) * 0.45
         objs.append(obj_from_bm("EyeCrystalOrb", bm, m["crystal_lens"], collection, smooth=False))
     bm = bmesh.new()
-    bm_sphere(bm, (0.0115, 0.0115, ze + 0.0265 if eye == "crystal_orb" else ze + 0.0245), 0.0062, 16, 10, scale_z=0.45)
+    zc = ze + 0.002 + pr * 0.30 * 0.93 + (0.004 if eye == "crystal_orb" else 0.0)
+    bm_sphere(bm, (0.22 * r, 0.21 * r, zc), 0.11 * r, 20, 12, scale_z=0.35)
     objs.append(obj_from_bm("EyeCatchlight", bm, m["catch"], collection))
     return objs
 
@@ -1036,7 +1120,7 @@ def build_sacred_geometry(spec, m, collection):
         return abs(x) <= mx and abs(y) <= my
 
     if kind == "flower_of_life":
-        R = 0.084
+        R = SYM_R / 2.0   # flower unit = half the symbol radius: symbol circles sit on flower centres
         centers = [(0.0, 0.0)]
         for k in range(6):
             a = math.pi / 6 + k * math.pi / 3
@@ -1443,12 +1527,18 @@ def build_card(spec):
     bm = bmesh.new()
     bm_torus(bm, (0, 0.03, -0.0125), 0.205, 0.0035, 160, 8)
     bm_torus(bm, (0, 0.03, -0.0125), 0.180, 0.0018, 160, 8)
-    bm_torus(bm, (0, 0.03 + SYM_D * 0.7, -0.0125), SYM_R * 0.7, 0.0026, 120, 8)
-    bm_torus(bm, (0, 0.03 - SYM_D * 0.7, -0.0125), SYM_R * 0.7, 0.0026, 120, 8)
-    ap, w = DIA_APEX * 0.7, DIA_W * 0.7
-    bm_polyline(bm, [(0, 0.03 + ap, -0.0125), (w, 0.03, -0.0125), (0, 0.03 - ap, -0.0125), (-w, 0.03, -0.0125)], 0.0022, closed=True)
-    bm_polyline(bm, [(x, y + 0.03, -0.0125) for x, y in almond_pts(w * 1.02, 0.036, 48)], 0.0018, closed=True)
-    bm_sphere(bm, (0, 0.03, -0.0125), 0.020, 24, 12, scale_z=0.5)
+    k, yb = 0.62, 0.03                    # back seal = the symbol's construction lines at 62 %
+    rb = SYM_R * k
+    for cy in (rb / 2, -rb / 2):
+        bm_torus(bm, (0, yb + cy, -0.0125), rb, 0.0024, 120, 8)
+    s3 = math.sqrt(3.0) / 2.0
+    bm_polyline(bm, [(0, yb + 1.5 * rb, -0.0125), (s3 * rb, yb, -0.0125), (0, yb - 1.5 * rb, -0.0125),
+                     (-s3 * rb, yb, -0.0125)], 0.0020, closed=True)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            bm_strut(bm, (0, yb + sy * 1.5 * rb, -0.0125), (sx * 0.375 * rb, yb, -0.0125), 0.0014, 6)
+    bm_torus(bm, (0, yb, -0.0125), rb / 2, 0.0018, 96, 8)
+    bm_sphere(bm, (0, 0.03, -0.0125), SYM_R * 0.62 * 0.30, 24, 12, scale_z=0.4)
     objs.append(obj_from_bm("Back_Seal", bm, m["frame"], back))
     flip = (0.0, math.pi, 0.0)
     objs.append(text_obj("Back_TextBrand", "STARSEED OS", (0, 0.300, -0.0126), 0.030, 0.0009, m["text"], back, rot=flip))
