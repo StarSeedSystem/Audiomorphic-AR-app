@@ -79,6 +79,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "i18n": "node scripts/i18n/extract.mjs && node scripts/i18n/translate.mjs",
     "build": "vite build",
     "clean": "rm -rf dist dist-electron android/app/src/main/assets/public",
     "build:desktop": "npm run clean && npm run build && npx electron-builder --mac --win",
