@@ -41,6 +41,23 @@
   --crystal-ry-deg: 0deg;
 }
 
+/* Ámbito cromático congelado: el Hub y otros paneles grandes fijan los tonos al abrirse
+   (los valores base llegan en línea desde JS). Así los cambios de color del audio, que se
+   escriben en :root varias veces por segundo, no obligan a repintar cientos de elementos
+   con sombras y máscaras, que es lo que hacía parpadear partes del Hub en móviles y PCs. */
+.morph-scope {
+  --morph-accent-bg: hsl(var(--morph-hue-1), 86%, 46%);
+  --morph-accent-1: hsl(var(--morph-hue-1), 90%, 60%);
+  --morph-accent-2: hsl(var(--morph-hue-2), 88%, 62%);
+  --morph-accent-3: hsl(var(--morph-hue-3), 90%, 62%);
+  --morph-text-accent: hsl(var(--morph-hue-1), 92%, var(--morph-text-l1));
+  --morph-text-accent-2: hsl(var(--morph-hue-2), 90%, var(--morph-text-l2));
+  --morph-surface: hsla(var(--morph-hue-1), 62%, 14%, 0.80);
+  --morph-surface-deep: hsla(var(--morph-hue-3), 56%, 10%, 0.88);
+  --morph-border: hsla(var(--morph-hue-1), 88%, 68%, 0.48);
+  --morph-border-2: hsla(var(--morph-hue-2), 88%, 70%, 0.44);
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -540,6 +557,16 @@ dialog.morph-dialog::backdrop {
 
   :root[data-gyro-ui="active"] .crystal-depth-bar {
     transform: translate3d(calc(var(--crystal-nx, 0) * -1.6px), calc(var(--crystal-ny, 0) * -1.3px), 0);
+  }
+}
+
+/* Elementos protagonistas (icono StarSeed y tarjetas NFT): giran más que el resto con el giroscopio
+   o la cámara. Son pocos elementos, así que la rotación 3D no satura la GPU en ningún dispositivo. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-gyro-ui="active"] .starseed-app-squircle,
+  :root[data-gyro-ui="active"] .gyro-hero {
+    transform: perspective(520px) rotateX(calc(var(--crystal-rx-deg, 0deg) * 3.2)) rotateY(calc(var(--crystal-ry-deg, 0deg) * 3.2));
+    will-change: transform;
   }
 }
 

@@ -70,6 +70,20 @@ import StarSeedSymbol from './StarSeedSymbol';
 import { STARSEED_ECOSYSTEM_APPS, EcosystemCategory } from '../lib/starseedEcosystem';
 import { PIONEROS_12_CATALOG, getDesignById, computeCardFingerprint } from '../lib/starseedCards';
 
+
+const FROZEN_MORPH_VARS = [
+  '--morph-hue-1',
+  '--morph-hue-2',
+  '--morph-hue-3',
+  '--morph-energy',
+  '--morph-bass',
+  '--morph-treble',
+  '--morph-text-l1',
+  '--morph-text-l2',
+  '--morph-on-accent',
+  '--morph-glow-alpha',
+] as const;
+
 export type InfoHubTab = 'donations' | 'guide' | 'updates' | 'ecosystem' | 'account' | 'presets';
 
 interface InfoHubModalProps {
@@ -126,6 +140,18 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
   const [activeTab, setActiveTab] = useState<InfoHubTab>(initialTab);
   const [ecosystemCategory, setEcosystemCategory] = useState<'all' | EcosystemCategory>('all');
   const cardTilt = useMenu3DTilt({ maxDeg: 2.2, maxTranslatePx: 4, autoGyro: true });
+  // Tonos cromáticos congelados mientras el Hub está abierto (ver .morph-scope en index.css).
+  const morphScopeRef = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const el = morphScopeRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rootStyle = getComputedStyle(document.documentElement);
+    for (const name of FROZEN_MORPH_VARS) {
+      const value = rootStyle.getPropertyValue(name).trim();
+      if (value) el.style.setProperty(name, value);
+    }
+  }, [open]);
 
   // Hook del sistema inteligente de actualizaciones y descargas
   const updateSystem = useAppUpdate();
@@ -288,7 +314,8 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/85 desktop-backdrop-blur overflow-hidden menu-3d-stage animate-in fade-in duration-300"
+      ref={morphScopeRef}
+      className="morph-scope fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/85 desktop-backdrop-blur overflow-hidden menu-3d-stage animate-in fade-in duration-300"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -751,7 +778,7 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                                   : 'scale-[0.9] bg-black/60 border-white/10 hover:border-white/30 opacity-65 hover:opacity-95'
                               }`}
                             >
-                              <div className="aspect-[3/4] w-full rounded-[18px] overflow-hidden bg-slate-950 mb-2.5 relative">
+                              <div className="gyro-hero aspect-[3/4] w-full rounded-[18px] overflow-hidden bg-slate-950 mb-2.5 relative">
                                 {item.previewImage && (
                                   <img
                                     src={item.previewImage}
@@ -1050,7 +1077,7 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                       className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-opacity shadow-[0_0_20px_rgba(16,185,129,0.4)] cursor-pointer"
                     >
                       <Sparkles size={14} />
-                      <span>{updateSystem.isUpdating ? 'Actualizando...' : 'Instalar en Vivo (OTA)'}</span>
+                      <span>{updateSystem.isUpdating ? 'Actualizando...' : updateSystem.updateAvailable.type === 'ota' ? `Actualizar a v${updateSystem.updateAvailable.version}` : `Descargar v${updateSystem.updateAvailable.version}`}</span>
                     </button>
                   )}
                 </div>

@@ -26,6 +26,7 @@ import { enrichPresetWithHarmonicStroke, computeAutoHarmonicCornerRoundingTarget
 import { EMBED, getPresetParams, getSyntheticMetrics } from './utils/embedMode';
 import { useChromaticMorph } from './hooks/useChromaticMorph';
 import { useMenu3DTilt } from './hooks/useMenu3DTilt';
+import { UpdateNotice } from './components/UpdateNotice';
 import { usePresets } from './hooks/usePresets';
 import { sanitizeVisualizerParams, safeNumber } from './utils/sanitizeParams';
 
@@ -930,6 +931,14 @@ const App: React.FC = () => {
           beatCooldown = (3000 - (fluidity * 2000)) / Math.max(0.1, speed);
         }
 
+        // Los golpes de ritmo varían k, profundidad y centro, pero no deben cambiar de régimen
+        // (espiral hacia el fondo / expansiva) ni sacar el punto de fuga de su centro: eso solo lo decide
+        // la regeneración del modo. Guardamos el estado previo para acotarlo tras los golpes.
+        const kInwardBeforeBeats = p.targetK < 1.0;
+        const z0BeforeBeatR = p.targetZ0_r;
+        const z0BeforeBeatI = p.targetZ0_i;
+        const isDjMode = currentParams.autoRandomMode === 'dj';
+
         // Mode-specific continuous audio reactivity
         if (currentParams.autoRandomMode === 'sacred') {
           const isHarmonic = mid > 0.4 && treble < 0.8 && volume > 0.2;
@@ -1024,6 +1033,17 @@ const App: React.FC = () => {
             pulseZ0_r += Math.sin(now * 0.0015) * (mid * 0.01);
             pulseZ0_i += Math.cos(now * 0.0013) * (treble * 0.01);
           }
+        }
+
+        if ((p.targetK < 1.0) !== kInwardBeforeBeats) {
+          p.targetK = kInwardBeforeBeats ? 0.9988 : 1.0012;
+        }
+        if (isDjMode) {
+          // Modo DJ: el centro se mantiene; los golpes solo lo mueven un 30% de lo normal.
+          p.targetZ0_r = z0BeforeBeatR + (p.targetZ0_r - z0BeforeBeatR) * 0.3;
+          p.targetZ0_i = z0BeforeBeatI + (p.targetZ0_i - z0BeforeBeatI) * 0.3;
+          p.targetZ0_r = Math.max(-0.12, Math.min(0.12, p.targetZ0_r));
+          p.targetZ0_i = Math.max(-0.12, Math.min(0.12, p.targetZ0_i));
         }
       }
 
@@ -1762,6 +1782,8 @@ const App: React.FC = () => {
           onToggleVr={() => setParams((p) => ({ ...p, vrMode: !p.vrMode }))}
         />
       )}
+
+      {!EMBED.bg && <UpdateNotice />}
 
       {!EMBED.bg && (
         <InfoHubModal

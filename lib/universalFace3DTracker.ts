@@ -467,6 +467,60 @@ export class UniversalFace3DTracker {
     return this.landmarkerLoading;
   }
 
+  /**
+   * Puntuación de "gran angular" a partir del nombre de la cámara. Solo se cuentan cámaras que
+   * miran al usuario: las traseras, teleobjetivo o "Desk View" (mira a la mesa) se descartan.
+   */
+  static wideAngleScore(label: string): number {
+    const l = (label || '').toLowerCase();
+    if (!l) return 0;
+    if (/\b(back|rear|environment|trasera|posterior|telephoto|teleobjetivo|tele)\b|desk ?view|vista de escritorio/.test(l)) {
+      return -10;
+    }
+    let score = 0;
+    if (/ultra ?wide|ultrawide|ultra gran angular|ultra-wide|0[.,]5x/.test(l)) score += 6;
+    else if (/wide|gran angular|angular|grand angle|weitwinkel/.test(l)) score += 4;
+    if (/center ?stage|encuadre centrado/.test(l)) score += 2;
+    // Cámara de Continuidad (iPhone/iPad como webcam): usa el ultra gran angular del teléfono.
+    if (/iphone|ipad/.test(l)) score += 3;
+    return score;
+  }
+
+  private async upgradeToWidestCamera(current: MediaStream): Promise<MediaStream> {
+    try {
+      const track = current.getVideoTracks()[0];
+      const currentId = track?.getSettings?.().deviceId || '';
+      const currentLabel = track?.label || '';
+      const cams = await this.listVideoCameras();
+      if (cams.length < 2) return current;
+      const currentScore = UniversalFace3DTracker.wideAngleScore(currentLabel);
+      let best: MediaDeviceInfo | null = null;
+      let bestScore = currentScore;
+      for (const cam of cams) {
+        if (!cam.deviceId || cam.deviceId === currentId) continue;
+        const sc = UniversalFace3DTracker.wideAngleScore(cam.label);
+        if (sc > bestScore) {
+          best = cam;
+          bestScore = sc;
+        }
+      }
+      if (!best || bestScore <= 0) return current;
+      const wider = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: { exact: best.deviceId },
+          width: { ideal: 480 },
+          height: { ideal: 360 },
+          frameRate: { ideal: 30 },
+        },
+        audio: false,
+      });
+      current.getTracks().forEach((t) => t.stop());
+      return wider;
+    } catch {
+      return current;
+    }
+  }
+
   private async requestCameraStreamImmediate(deviceId: string): Promise<MediaStream> {
     const preferred: MediaTrackConstraints = deviceId
       ? {
@@ -511,11 +565,21 @@ export class UniversalFace3DTracker {
       // Iniciar carga de MediaPipe en paralelo sin bloquear la apertura de la cámara
       const landmarkerPromise = this.loadFaceLandmarker();
 
-      const stream = await streamPromise;
+      let stream = await streamPromise;
 
       if (!this.running || this.sessionSeq !== mySeq) {
         stream.getTracks().forEach((t) => t.stop());
         return false;
+      }
+
+      // Modo automático: si el dispositivo tiene una cámara más gran angular orientada al usuario,
+      // cambiar a ella (mejor campo de visión = profundidad y posición más precisas).
+      if (!deviceId) {
+        stream = await this.upgradeToWidestCamera(stream);
+        if (!this.running || this.sessionSeq !== mySeq) {
+          stream.getTracks().forEach((t) => t.stop());
+          return false;
+        }
       }
 
       this.stream = stream;
