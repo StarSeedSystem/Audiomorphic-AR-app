@@ -59,7 +59,7 @@ import { UseSubscriptionResult, PlanId } from '../hooks/useSubscription';
 import { UseStarSeedSyncResult } from '../hooks/useStarSeedSync';
 import { usePresetCommunity, MusicRecommendationType } from '../hooks/usePresetCommunity';
 import { usePresets } from '../hooks/usePresets';
-import { ThankYouCardRecord, AudiomorphicPresetRecord } from '../lib/starseedDb';
+import { AudiomorphicPresetRecord } from '../lib/starseedDb';
 import { VisualizerParams } from '../types';
 import { useAppUpdate } from '../hooks/useAppUpdate';
 import { useMenu3DTilt } from '../hooks/useMenu3DTilt';
@@ -68,7 +68,27 @@ import { safeFixed } from '../utils/sanitizeParams';
 import { STARSEED_OS_OFFICIAL_URL } from '../lib/supabaseClient';
 import StarSeedSymbol from './StarSeedSymbol';
 import { STARSEED_ECOSYSTEM_APPS, EcosystemCategory } from '../lib/starseedEcosystem';
-import { PIONEROS_12_CATALOG, getDesignById, computeCardFingerprint } from '../lib/starseedCards';
+import {
+  PIONEROS_12_CATALOG,
+  getDesignById,
+  computeCardFingerprint,
+  isPersonallyDeliveredCard,
+  NFT_PERSONAL_DELIVERY_NOTE,
+} from '../lib/starseedCards';
+
+
+const FROZEN_MORPH_VARS = [
+  '--morph-hue-1',
+  '--morph-hue-2',
+  '--morph-hue-3',
+  '--morph-energy',
+  '--morph-bass',
+  '--morph-treble',
+  '--morph-text-l1',
+  '--morph-text-l2',
+  '--morph-on-accent',
+  '--morph-glow-alpha',
+] as const;
 
 export type InfoHubTab = 'donations' | 'guide' | 'updates' | 'ecosystem' | 'account' | 'presets';
 
@@ -126,6 +146,18 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
   const [activeTab, setActiveTab] = useState<InfoHubTab>(initialTab);
   const [ecosystemCategory, setEcosystemCategory] = useState<'all' | EcosystemCategory>('all');
   const cardTilt = useMenu3DTilt({ maxDeg: 2.2, maxTranslatePx: 4, autoGyro: true });
+  // Tonos cromáticos congelados mientras el Hub está abierto (ver .morph-scope en index.css).
+  const morphScopeRef = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const el = morphScopeRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rootStyle = getComputedStyle(document.documentElement);
+    for (const name of FROZEN_MORPH_VARS) {
+      const value = rootStyle.getPropertyValue(name).trim();
+      if (value) el.style.setProperty(name, value);
+    }
+  }, [open]);
 
   // Hook del sistema inteligente de actualizaciones y descargas
   const updateSystem = useAppUpdate();
@@ -161,12 +193,12 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
   const [brainNotice, setBrainNotice] = useState<string | null>(null);
 
   // Donations state: Tarjeta NFT 3D/4D activa y slider dinámico de los 12 diseños Pioneros
+  // Solo cuentan las tarjetas entregadas personalmente por el equipo StarSeed a esta cuenta.
+  const ownedCards = sync.thankYouCards.filter((c) => isPersonallyDeliveredCard(c, identity.user?.id));
   const [selectedDesignId, setSelectedDesignId] = useState<string>(() => {
-    return sync.thankYouCards[0]?.designId || 'pioneros-01';
+    return ownedCards[0]?.designId || 'pioneros-01';
   });
-  const [activeCard, setActiveCard] = useState<ThankYouCardRecord | null>(() => {
-    return sync.thankYouCards.length > 0 ? sync.thankYouCards[0] : null;
-  });
+  const [donationNotice, setDonationNotice] = useState<string | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const cardSlideRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -178,14 +210,6 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
   const selectPionerosCard = (designId: string, scrollCard = true) => {
     const item = getDesignById(designId);
     setSelectedDesignId(item.designId);
-    if (activeCard) {
-      setActiveCard({
-        ...activeCard,
-        designId: item.designId,
-        cardNumber: item.cardNumber,
-        area: item.area,
-      });
-    }
     if (scrollCard) {
       const slideEl = cardSlideRefs.current[item.designId];
       if (slideEl && typeof slideEl.scrollIntoView === 'function') {
@@ -260,14 +284,10 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
     const donorName = identity.displayName || (identity.user?.email ? identity.user.email.split('@')[0] : 'Mecenas Soberano');
     const userEmail = identity.user?.email;
     const userId = identity.user?.id;
-    const design = getDesignById(selectedDesignId);
-    const card = subscription.makeDonation(planId, donorName, userEmail, userId, {
-      designId: design.designId,
-      cardNumber: design.cardNumber,
-      area: design.area,
-    });
-    sync.addThankYouCard(card);
-    setActiveCard(card);
+    subscription.makeDonation(planId, donorName, userEmail, userId);
+    setDonationNotice(
+      'Gracias por tu aporte. Las NFT Pioneros se personalizan y se otorgan personalmente a los primeros donadores: el equipo StarSeed te contactará para entregarte la tuya.'
+    );
   };
 
   const handleOpenStarSeedOS = async () => {
@@ -288,7 +308,8 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/85 desktop-backdrop-blur overflow-hidden menu-3d-stage animate-in fade-in duration-300"
+      ref={morphScopeRef}
+      className="morph-scope fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/85 desktop-backdrop-blur overflow-hidden menu-3d-stage animate-in fade-in duration-300"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -640,6 +661,12 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
 
               </div>
 
+              {donationNotice && (
+                <div className="text-center p-4 rounded-2xl bg-amber-500/10 border border-amber-400/40 max-w-3xl mx-auto">
+                  <p className="text-xs text-amber-100 font-medium">{donationNotice}</p>
+                </div>
+              )}
+
               {/* Nota Informativa sobre Stripe & Sincronización */}
               <div className="text-center p-4 rounded-2xl bg-white/5 border border-white/10 max-w-3xl mx-auto space-y-1">
                 <p className="text-xs text-gray-300 font-medium">
@@ -660,7 +687,10 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                     NFTs 4D Soberanos · Edición Fundacional Limitada
                   </h4>
                   <p className="text-xs text-gray-300 leading-relaxed">
-                    Cada una de las 12 esculturas modeladas en Blender 5.2 es un <strong>NFT 4D único e irrepetible</strong>: posee número de serie exclusivo (<code>#001/012</code> a <code>#012/012</code>), huella criptográfica verificable (<code>SS-PNR-…</code>), geometría 3D portátil <code>.glb</code> y vínculo directo con tu Cerebro en StarSeed OS como reliquia coleccionable con valor propio dentro de la historia fundacional del ecosistema.
+                    Cada una de las 12 esculturas modeladas en Blender es un <strong>NFT 4D único e irrepetible</strong>, con su propia geometría sagrada, materiales hiperrealistas e iridiscencia tornasol, número de serie exclusivo (<code>#001/012</code> a <code>#012/012</code>) y huella verificable (<code>SS-PNR-…</code>).
+                  </p>
+                  <p className="text-xs text-amber-200/95 leading-relaxed font-semibold">
+                    {NFT_PERSONAL_DELIVERY_NOTE}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
                     <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-mono text-amber-200">
@@ -670,21 +700,21 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                       Serie Limitada 12/12 · Valor Irrepetible
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-purple-500/15 border border-purple-400/35 text-[10px] font-mono text-purple-200">
-                      Portátil en StarSeed OS &amp; .GLB
+                      Personalizada &amp; Entregada en Persona
                     </span>
                   </div>
                 </div>
 
                 {(() => {
                   const chosenDesign = getDesignById(selectedDesignId);
-                  const matchingIssued =
-                    activeCard && activeCard.designId === chosenDesign.designId ? activeCard : activeCard;
+                  const matchingIssued = ownedCards.find((c) => c.designId === chosenDesign.designId) || null;
                   const donorDisplay = matchingIssued?.donorName || identity.displayName || 'Pionero StarSeed';
                   const issuedFingerprint = computeCardFingerprint(
                     `${chosenDesign.designId}|${donorDisplay}|${matchingIssued?.amount || 'NFT'}|${matchingIssued?.id || 'pioneros'}`
                   );
 
                   const handleOpenPortableLink = () => {
+                    if (!matchingIssued) return;
                     try {
                       const url = new URL(window.location.href);
                       url.searchParams.set('card', chosenDesign.designId);
@@ -734,6 +764,7 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                         ref={sliderRef}
                         className="w-full flex gap-3 sm:gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth px-6 sm:px-14 py-4 no-scrollbar"
                         aria-label="Carrusel interactivo de los 12 NFTs Pioneros StarSeed"
+                        onContextMenu={(e) => e.preventDefault()}
                       >
                         {PIONEROS_12_CATALOG.map((item) => {
                           const isSelected = selectedDesignId === item.designId;
@@ -751,14 +782,22 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                                   : 'scale-[0.9] bg-black/60 border-white/10 hover:border-white/30 opacity-65 hover:opacity-95'
                               }`}
                             >
-                              <div className="aspect-[3/4] w-full rounded-[18px] overflow-hidden bg-slate-950 mb-2.5 relative">
+                              <div className="gyro-hero aspect-[3/4] w-full rounded-[18px] overflow-hidden bg-slate-950 mb-2.5 relative">
                                 {item.previewImage && (
                                   <img
                                     src={item.previewImage}
                                     alt={`NFT #${String(item.cardNumber).padStart(3, '0')} ${item.title}`}
-                                    className="w-full h-full object-cover"
+                                    className="w-full h-full object-cover select-none pointer-events-none"
+                                    style={{ WebkitTouchCallout: 'none', WebkitUserDrag: 'none' } as React.CSSProperties}
                                     loading="lazy"
+                                    draggable={false}
+                                    onContextMenu={(e) => e.preventDefault()}
                                   />
+                                )}
+                                {!ownedCards.some((c) => c.designId === item.designId) && (
+                                  <span className="absolute inset-x-0 bottom-2 mx-auto w-max px-2 py-0.5 rounded-full bg-black/75 border border-white/20 text-[9px] font-mono tracking-widest text-white/85 pointer-events-none">
+                                    VISTA PREVIA
+                                  </span>
                                 )}
                                 <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/80 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-300">
                                   NFT #{String(item.cardNumber).padStart(3, '0')}
@@ -808,15 +847,21 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                               {chosenDesign.editionTitle} · #{String(chosenDesign.cardNumber).padStart(3, '0')} / 012 · {chosenDesign.phase}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handleOpenPortableLink}
-                            className="px-3 py-1.5 rounded-full morph-btn-glass text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                            title="Abrir tarjeta portátil en escena 4D independiente"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5 text-cyan-300" />
-                            <span>Abrir Vista Portátil 4D</span>
-                          </button>
+                          {matchingIssued ? (
+                            <button
+                              type="button"
+                              onClick={handleOpenPortableLink}
+                              className="px-3 py-1.5 rounded-full morph-btn-glass text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                              title="Abrir tu tarjeta en la escena 4D independiente"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 text-cyan-300" />
+                              <span>Abrir mi NFT 4D</span>
+                            </button>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-full bg-black/50 border border-amber-400/40 text-[11px] font-mono text-amber-200 shrink-0">
+                              Vista previa · Entrega personal
+                            </span>
+                          )}
                         </div>
 
                         <p className="text-xs text-gray-300 leading-relaxed">
@@ -831,7 +876,7 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                             </span>
                           ) : (
                             <span className="text-amber-200/90">
-                              Realiza un aporte voluntario arriba para emitirla y vincularla a tu Cerebro StarSeed OS.
+                              Se personaliza y se otorga en persona a los primeros donadores. Solo su dueño puede guardarla o descargarla.
                             </span>
                           )}
                         </div>
@@ -1050,7 +1095,7 @@ export const InfoHubModal: React.FC<InfoHubModalProps> = ({
                       className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-opacity shadow-[0_0_20px_rgba(16,185,129,0.4)] cursor-pointer"
                     >
                       <Sparkles size={14} />
-                      <span>{updateSystem.isUpdating ? 'Actualizando...' : 'Instalar en Vivo (OTA)'}</span>
+                      <span>{updateSystem.isUpdating ? 'Actualizando...' : updateSystem.updateAvailable.type === 'ota' ? `Actualizar a v${updateSystem.updateAvailable.version}` : `Descargar v${updateSystem.updateAvailable.version}`}</span>
                     </button>
                   )}
                 </div>

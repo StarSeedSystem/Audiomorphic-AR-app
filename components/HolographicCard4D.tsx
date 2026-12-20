@@ -25,6 +25,8 @@ interface HolographicCard4DProps {
   compact?: boolean;
   onOpenPortable?: () => void;
   extraToolbarSlot?: ReactNode;
+  /** Vista previa para quien no es dueño: sin enlace portátil, sin guardar ni descargar. */
+  previewOnly?: boolean;
 }
 
 class CardWebGLErrorBoundary extends Component<
@@ -42,6 +44,38 @@ class CardWebGLErrorBoundary extends Component<
     return this.props.children;
   }
 }
+
+/**
+ * Familias de piezas con iridiscencia tornasol. `strength` = intensidad de la película delgada,
+ * `phase` desfasa la onda de color entre familias y `span` cuánto reacciona a la inclinación.
+ */
+const IRIDESCENT_LAYERS: Array<{ match: string[]; strength: number; ior: number; phase: number; span: number }> = [
+  { match: ['IridescentRim', 'FrameBead'], strength: 1.0, ior: 1.5, phase: 0, span: 1.0 },
+  { match: ['SymbolBezel', 'EyeLid', 'DiamondCame'], strength: 0.55, ior: 1.38, phase: 1.3, span: 0.7 },
+  { match: ['SacredGeometry4D', 'FlowerOfLifeLayer'], strength: 0.8, ior: 1.45, phase: 2.4, span: 0.9 },
+  { match: ['OuterOrbit4D', 'EyeIrisRing'], strength: 0.9, ior: 1.6, phase: 3.1, span: 1.2 },
+  { match: ['Crystal', 'EyeScleraCrystal', 'EyeCrystalOrb'], strength: 1.0, ior: 1.36, phase: 4.2, span: 1.1 },
+  { match: ['VesicaLower', 'InnerChamber4D'], strength: 0.75, ior: 1.42, phase: 5.0, span: 0.8 },
+  { match: ['CardPlate'], strength: 0.22, ior: 1.3, phase: 0.6, span: 0.5 },
+  { match: ['Back_Seal'], strength: 0.6, ior: 1.45, phase: 2.0, span: 0.8 },
+];
+
+const toPhysical = (m: THREE.Material): THREE.Material => {
+  if (!m || (m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) return m;
+  const std = m as THREE.MeshStandardMaterial;
+  if (!std.isMeshStandardMaterial) return m;
+  const phys = new THREE.MeshPhysicalMaterial();
+  THREE.MeshStandardMaterial.prototype.copy.call(phys, std);
+  phys.name = std.name;
+  std.dispose();
+  return phys;
+};
+
+/** Las capas pueden pedir no girar (extra glTF "spin" = 0): solo paralaje 4D. */
+const layerSpin = (obj: THREE.Object3D): number => {
+  const v = obj.userData?.spin;
+  return typeof v === 'number' ? v : 1;
+};
 
 /**
  * Genera un entorno de estudio espectral 100% offline usando PMREMGenerator
@@ -198,7 +232,7 @@ const AtmosphericMotes4D: React.FC<ParticleLayerProps> = ({ cameraLight, audioLe
 
 interface CardSceneContentProps {
   modelUrl: string;
-  palette: { primary: string; secondary: string; accent: string };
+  palette: { primary: string; secondary: string; accent: string; iridescenceNm?: [number, number] };
   isFlipped: boolean;
   targetTiltRef: React.MutableRefObject<{ x: number; y: number }>;
   cameraLight: AmbientCameraLightState;
@@ -237,6 +271,11 @@ const CardSceneContent: React.FC<CardSceneContentProps> = ({
   loadedCbRef.current = onModelLoaded;
   const errCbRef = useRef(onModelError);
   errCbRef.current = onModelError;
+
+  const filmMin = palette.iridescenceNm?.[0] ?? 340;
+  const filmMax = palette.iridescenceNm?.[1] ?? 640;
+  const filmRef = useRef<[number, number]>([filmMin, filmMax]);
+  filmRef.current = [filmMin, filmMax];
 
   useEffect(() => {
     let cancelled = false;
@@ -281,50 +320,52 @@ const CardSceneContent: React.FC<CardSceneContentProps> = ({
 
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            let mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            // Las piezas tornasol necesitan MeshPhysicalMaterial (el cargador crea Standard
+            // cuando el material no trae extensiones físicas).
+            if (IRIDESCENT_LAYERS.some((layer) => layer.match.some((k) => obj.name.includes(k)))) {
+              mats = mats.map((m) => toPhysical(m));
+              mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+            }
             mats.forEach((m) => {
               if (!m) return;
               const phys = m as THREE.MeshPhysicalMaterial;
               if ('envMapIntensity' in phys) {
                 phys.envMapIntensity = 1.65;
               }
-              if (obj.name.includes('UpperTrinity') || obj.name.includes('LowerTrinity')) {
+              const isTrinity = obj.name.includes('UpperTrinity') || obj.name.includes('LowerTrinity');
+              if (isTrinity) {
                 phys.transmission = 0;
                 phys.side = THREE.DoubleSide;
-                phys.roughness = 0.14;
+                phys.roughness = Math.min(phys.roughness ?? 0.14, 0.14);
                 phys.clearcoat = 1.0;
                 phys.needsUpdate = true;
               }
               if (obj.name.includes('VesicaUpper') || obj.name.includes('Back_VesicaTop')) {
-                phys.metalness = 0.45;
-                phys.roughness = 0.22;
-                phys.emissive = new THREE.Color('#dce7ff');
-                phys.emissiveIntensity = 0.24;
                 phys.side = THREE.DoubleSide;
                 phys.envMapIntensity = 2.0;
                 phys.needsUpdate = true;
               }
               if (
-                obj.name.includes('UpperTrinity') ||
-                obj.name.includes('LowerTrinity') ||
+                isTrinity ||
                 obj.name.includes('EyeCatchlight') ||
+                obj.name.includes('EyeIrisRing') ||
                 obj.name.includes('CircuitRing') ||
                 obj.name.includes('OuterOrbit4D') ||
                 obj.name.includes('SacredGeometry4D')
               ) {
                 prisms.push(phys);
               }
-              if (
-                obj.name.includes('IridescentRim') ||
-                obj.name.includes('InnerChamber4D') ||
-                obj.name.includes('VesicaLower') ||
-                obj.name.includes('Crystal')
-              ) {
-                if (typeof phys.iridescence === 'number') {
-                  phys.iridescence = Math.max(phys.iridescence, 0.95);
-                  phys.iridescenceIOR = phys.iridescenceIOR || 1.48;
-                  phys.iridescenceThicknessRange = [340, 640];
-                }
+              // Iridiscencia tornasol por capas: cada familia de piezas recibe su propia
+              // intensidad y desfase de película delgada para que el brillo "viaje" por la tarjeta.
+              const iridLayer = IRIDESCENT_LAYERS.find((layer) => layer.match.some((k) => obj.name.includes(k)));
+              if (iridLayer && typeof phys.iridescence === 'number') {
+                phys.iridescence = Math.max(phys.iridescence, iridLayer.strength);
+                phys.iridescenceIOR = iridLayer.ior;
+                phys.iridescenceThicknessRange = [filmMin, filmMax];
+                phys.userData.iridPhase = iridLayer.phase;
+                phys.userData.iridSpan = iridLayer.span;
+                phys.needsUpdate = true;
                 irids.push(phys);
               }
             });
@@ -384,13 +425,13 @@ const CardSceneContent: React.FC<CardSceneContentProps> = ({
     // Paralaje 4D interno de las capas de geometría sagrada (ejes locales de root rotado +90° X)
     if (flowerLayerRef.current) {
       const base = (flowerLayerRef.current.userData.basePos as THREE.Vector3) || flowerLayerRef.current.position;
-      flowerLayerRef.current.rotation.y = t * 0.05;
+      flowerLayerRef.current.rotation.y = t * 0.05 * layerSpin(flowerLayerRef.current);
       flowerLayerRef.current.position.x = base.x - s.y * 0.014;
       flowerLayerRef.current.position.z = base.z - s.x * 0.014;
     }
     if (sacredLayerRef.current) {
       const base = (sacredLayerRef.current.userData.basePos as THREE.Vector3) || sacredLayerRef.current.position;
-      sacredLayerRef.current.rotation.y = t * 0.085;
+      sacredLayerRef.current.rotation.y = t * 0.085 * layerSpin(sacredLayerRef.current);
       sacredLayerRef.current.position.x = base.x - s.y * 0.016;
       sacredLayerRef.current.position.z = base.z - s.x * 0.016;
       const sc = 1 + audioLevel * 0.02;
@@ -398,7 +439,7 @@ const CardSceneContent: React.FC<CardSceneContentProps> = ({
     }
     if (outerOrbitRef.current) {
       const base = (outerOrbitRef.current.userData.basePos as THREE.Vector3) || outerOrbitRef.current.position;
-      outerOrbitRef.current.rotation.y = -t * 0.06;
+      outerOrbitRef.current.rotation.y = -t * 0.06 * layerSpin(outerOrbitRef.current);
       outerOrbitRef.current.position.x = base.x - s.y * 0.020;
       outerOrbitRef.current.position.z = base.z - s.x * 0.020;
       const scOrbit = 1 + audioBass * 0.025;
@@ -415,9 +456,18 @@ const CardSceneContent: React.FC<CardSceneContentProps> = ({
     const shiftMin = 310 + Math.sin((dynHue * Math.PI) / 180) * 65 + Math.abs(s.y) * 45;
     const shiftMax = 560 + Math.cos((dynHue * Math.PI) / 180) * 90 + Math.abs(s.x) * 60;
 
+    // Película delgada propia de cada diseño (palette.iridescenceNm) desplazada por la inclinación,
+    // el tono dominante (cámara o espectro) y el audio: el tornasol recorre la tarjeta como en una pieza real.
+    const [baseMin, baseMax] = filmRef.current;
+    const tiltShift = (s.y * 1.4 - s.x * 1.1) * 120;
     for (const mat of iridMatsRef.current) {
       if (mat.iridescenceThicknessRange) {
-        mat.iridescenceThicknessRange = [shiftMin, shiftMax];
+        const phase = (mat.userData.iridPhase as number) || 0;
+        const span = (mat.userData.iridSpan as number) || 1;
+        const wave = Math.sin(t * 0.35 + phase + (dynHue * Math.PI) / 180) * 70 * span;
+        const lo = baseMin + wave + tiltShift * span + (shiftMin - 310) * 0.35;
+        const hi = baseMax + wave * 0.6 + tiltShift * span + (shiftMax - 560) * 0.35 + audioLevel * 80;
+        mat.iridescenceThicknessRange = [Math.max(80, lo), Math.max(lo + 120, hi)];
       }
       if ('envMapIntensity' in mat) {
         mat.envMapIntensity = cameraLight.active
@@ -496,6 +546,7 @@ export const HolographicCard4D: React.FC<HolographicCard4DProps> = ({
   compact = false,
   onOpenPortable,
   extraToolbarSlot,
+  previewOnly = false,
 }) => {
   const { design, serialLabel, fingerprint, portableModelUrl } = useMemo(
     () => resolveCardDesign(card),
@@ -671,7 +722,15 @@ export const HolographicCard4D: React.FC<HolographicCard4DProps> = ({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onPointerLeave={handlePointerLeave}
+        onContextMenu={(e) => e.preventDefault()}
       >
+        {previewOnly && (
+          <div className="absolute bottom-12 inset-x-0 z-20 flex justify-center pointer-events-none">
+            <span className="px-3 py-1 rounded-full bg-black/70 border border-amber-400/50 text-[10px] font-mono tracking-widest text-amber-200">
+              VISTA PREVIA · ENTREGA PERSONAL
+            </span>
+          </div>
+        )}
         {/* Aura ambiental viva reactiva a luz de cámara o espectro sonoro */}
         <div
           className="absolute inset-0 pointer-events-none transition-colors duration-300"
@@ -796,6 +855,7 @@ export const HolographicCard4D: React.FC<HolographicCard4DProps> = ({
           </button>
         )}
 
+        {!previewOnly && (
         <button
           type="button"
           onClick={handleSharePortable}
@@ -805,6 +865,7 @@ export const HolographicCard4D: React.FC<HolographicCard4DProps> = ({
           {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <ExternalLink className="w-3.5 h-3.5 text-purple-300" />}
           <span>{copiedLink ? 'Enlace Copiado' : 'Vista Portátil'}</span>
         </button>
+        )}
 
         {extraToolbarSlot}
       </div>

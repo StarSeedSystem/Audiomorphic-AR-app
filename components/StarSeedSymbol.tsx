@@ -23,7 +23,7 @@ export const StarSeedSymbol: React.FC<StarSeedSymbolProps> = ({
   className = '',
   alt = 'Símbolo StarSeed OS',
 }) => {
-  const [src, setSrc] = useState('./starseed/starseed-simbolo-3d.webp');
+  const [src, setSrc] = useState('./starseed/starseed-simbolo-3d.webp?v=3');
 
   return (
     <img
