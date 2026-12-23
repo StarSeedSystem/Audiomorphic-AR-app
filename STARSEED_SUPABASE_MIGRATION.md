@@ -9,21 +9,19 @@ Migra Audiomorphic de Firebase Auth/Firestore al **Supabase unificado de StarSee
 - `components/AuthModal.tsx` — login con Supabase.
 - `components/StarSeedLinks.tsx` — enlaces + explicación del ecosistema (en el menú de suscripciones).
 - `components/RedeemCode.tsx` — canje de código (llama al RPC `redeem_code`; el valor del código NO está en el cliente).
-- `api/webhook.ts` — Stripe → `audiomorphic_subscriptions` (service role desde ENV).
+- `api/webhook.ts` — comprueba la firma de Stripe y avisa a la función de Supabase `audiomorphic-contribucion`, que guarda en `audiomorphic_subscriptions`. Vercel se identifica con su pase OIDC: la clave `service_role` no sale de Supabase.
 - `scripts/migrate-firestore-to-supabase.mjs` — migración opcional de usuarios.
 
 ## Variables de entorno (Vercel) — NUNCA en el código
-- `VITE_SUPABASE_URL` = https://nxstilnyidvkqeosofuh.supabase.co
-- `VITE_SUPABASE_ANON_KEY` = (publishable key, pública)
-- `SUPABASE_URL` = igual que arriba
-- `SUPABASE_SERVICE_ROLE_KEY` = (secreta — solo para el webhook/migración)
+- `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` = respaldo; la base activa se lee de `https://starseed-os.vercel.app/api/vinculo/config`
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
 
 ## Pasos para activar
 1. En Supabase → Authentication → Providers: habilita **Email** y **Google** (OAuth client de Google + redirect `https://<dominio>`).
 2. En Vercel (proyecto audiomorphic): añade las env vars de arriba.
-3. Stripe: crea un webhook a `/api/webhook` (evento `checkout.session.completed`) y pon `STRIPE_WEBHOOK_SECRET`. En los Payment Links añade `?client_reference_id=<user.id>` (ya lo hace `createStripeCheckout`).
-4. Deploy de la rama (preview) → prueba registro/login/canje → merge a `main`.
+3. Stripe: crea un webhook a `/api/webhook` (eventos `checkout.session.completed`, `customer.subscription.updated` y `customer.subscription.deleted`) y pon `STRIPE_WEBHOOK_SECRET`. En los Payment Links añade `?client_reference_id=<user.id>` (ya lo hace `createStripeCheckout`).
+4. Si cambia la base activa: actualiza `REGISTRO_URL` en `api/webhook.ts` y publica la función con `supabase functions deploy audiomorphic-contribucion --project-ref <ref> --no-verify-jwt --use-api`.
+5. Deploy de la rama (preview) → prueba registro/login/canje → merge a `main`.
 
 ## Migración de datos (opcional — las cuentas actuales son de prueba)
 Las cuentas viejas son desechables; esto solo si quieres conservarlas:
