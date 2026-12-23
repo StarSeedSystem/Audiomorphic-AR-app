@@ -1,16 +1,19 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import Stripe from 'stripe';
-import { createClient } from '@supabase/supabase-js';
+import { registroDe } from './_contribucion.js';
 
-// Stripe requires the raw body to verify the signature
+// Stripe firma el cuerpo tal cual llega, así que hay que leerlo sin procesar.
 export const config = { api: { bodyParser: false } };
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
-const supabase = createClient(
-  process.env.SUPABASE_URL as string,
-  process.env.SUPABASE_SERVICE_ROLE_KEY as string,
-  { auth: { persistSession: false } }
-);
+/**
+ * Guarda la contribución en el Supabase del OS. Vercel se identifica con su pase temporal firmado
+ * (OIDC), de modo que la clave secreta de Supabase no sale de Supabase.
+ * Código: supabase/functions/audiomorphic-contribucion
+ */
+const REGISTRO_URL = 'https://jhgvhkypqadfdkkqoxta.supabase.co/functions/v1/audiomorphic-contribucion';
+
+// Las claves se guardaron en Vercel con un salto de línea al final: sin trim() la firma nunca coincide.
+const env = (nombre: string) => (process.env[nombre] ?? '').trim();
 
 async function rawBody(req: VercelRequest): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -21,45 +24,40 @@ async function rawBody(req: VercelRequest): Promise<Buffer> {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).send('Method Not Allowed');
 
-  let event: Stripe.Event;
-  try {
-    const buf = await rawBody(req);
-    const sig = req.headers['stripe-signature'] as string;
-    event = stripe.webhooks.constructEvent(buf, sig, process.env.STRIPE_WEBHOOK_SECRET as string);
-  } catch (err) {
-    return res.status(400).send(`Webhook Error: ${(err as Error).message}`);
-  }
-
-  try {
-    if (event.type === 'checkout.session.completed') {
-      const s = event.data.object as Stripe.Checkout.Session;
-      const userId = s.client_reference_id;
-      if (userId && s.payment_status === 'paid') {
-        const amount = s.amount_total || 0;
-        const plan = amount > 50000 ? 'lifetime' : 'annual'; // lifetime > $500
-        await supabase.from('audiomorphic_subscriptions').upsert({
-          user_id: userId, status: 'active', plan,
-          stripe_customer_id: typeof s.customer === 'string' ? s.customer : null,
-          stripe_subscription_id: typeof s.subscription === 'string' ? s.subscription : null,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'user_id' });
-      }
-    } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
-      const sub = event.data.object as Stripe.Subscription;
-      const cust = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
-      const active = sub.status === 'active' || sub.status === 'trialing';
-      const cpe = (sub as any).current_period_end;
-      await supabase.from('audiomorphic_subscriptions').update({
-        status: active ? 'active' : 'canceled',
-        plan: active ? 'annual' : 'free',
-        current_period_end: cpe ? new Date(cpe * 1000).toISOString() : null,
-        updated_at: new Date().toISOString(),
-      }).eq('stripe_customer_id', cust);
-    }
-  } catch (e) {
-    console.error('webhook handler error', e);
+  const clave = env('STRIPE_SECRET_KEY');
+  const secreto = env('STRIPE_WEBHOOK_SECRET');
+  if (!clave || !secreto) {
+    console.error('webhook: faltan las variables de Stripe');
     return res.status(500).json({ error: 'Internal Server Error' });
   }
 
-  res.status(200).json({ received: true });
+  let event: Stripe.Event;
+  try {
+    const firma = req.headers['stripe-signature'] as string;
+    event = new Stripe(clave).webhooks.constructEvent(await rawBody(req), firma, secreto);
+  } catch {
+    return res.status(400).send('Webhook Error: firma no válida');
+  }
+
+  const registro = registroDe(event);
+  if (!registro) return res.status(200).json({ received: true, guardado: false });
+
+  try {
+    const r = await fetch(REGISTRO_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${req.headers['x-vercel-oidc-token'] ?? ''}`,
+      },
+      body: JSON.stringify(registro),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) throw new Error(`registro ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const { guardado } = (await r.json()) as { guardado: boolean };
+    return res.status(200).json({ received: true, guardado });
+  } catch (e) {
+    // Con un 500, Stripe vuelve a intentarlo durante varios días.
+    console.error('webhook', event.id, e);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
 }
