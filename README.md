@@ -5,9 +5,9 @@
 # 🌌 Audiomorphic
 ### Motor Audiovisual Sinestésico · Recurrencia Compleja & Realidad Virtual / Aumentada
 
-[![Version](https://img.shields.io/badge/Versi%C3%B3n-v1.6.3--soberana-00f2fe?style=for-the-badge&logo=rocket)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases)
-[![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-a855f7?style=for-the-badge)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases)
-[![Licencia](https://img.shields.io/badge/Acceso-100%25%20Gratuito%20%26%20Libre-10b981?style=for-the-badge)](https://github.com/StarSeedSystem/Audiomorphic-AR-app)
+[![Version](https://img.shields.io/badge/Versi%C3%B3n-v1.6.3--soberana-00f2fe?style=for-the-badge&logo=rocket)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases)
+[![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-a855f7?style=for-the-badge)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases)
+[![Licencia](https://img.shields.io/badge/Acceso-100%25%20Gratuito%20%26%20Libre-10b981?style=for-the-badge)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app)
 [![Ecosistema](https://img.shields.io/badge/StarSeed-OS%20Conectado-f59e0b?style=for-the-badge&logo=buffer)](https://starseed-os.vercel.app)
 
 **Convierte el sonido en geometría sagrada viva: en tu pantalla, en realidad virtual y sobre tu propio espacio en realidad aumentada.**
@@ -16,7 +16,7 @@
 
 </div>
 
-> **In short (English):** Audiomorphic is a real-time audio visualizer that turns sound into living sacred geometry. Volume expands the spiral, frequency rotates it, and bass, mids and treble shape 20 geometry modes. It runs 100% offline from launch in the browser, as desktop and Android apps, in VR (WebXR) and in AR with your camera. Free to use, with or without an account. Part of the StarSeed ecosystem: it also runs inside [StarSeed OS](https://starseed-os.vercel.app). [Latest release](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/latest).
+> **In short (English):** Audiomorphic is a real-time audio visualizer that turns sound into living sacred geometry. Volume expands the spiral, frequency rotates it, and bass, mids and treble shape 20 geometry modes. It runs 100% offline from launch in the browser, as desktop and Android apps, in VR (WebXR) and in AR with your camera. Free to use, with or without an account. Part of the StarSeed ecosystem: it also runs inside [StarSeed OS](https://starseed-os.vercel.app). [Latest release](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/latest).
 
 ---
 
@@ -40,12 +40,12 @@
 
 | Sistema | Archivo / Formato | Tamaño | Enlace de Descarga Directa |
 |---|---|---|---|
-| **🤖 Android 8.0 o sup.** | Paquete APK Nativo (`.apk`) | 26 MB | [⬇️ Descargar APK Oficial (.apk)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3.apk) |
-| **🍎 macOS (Apple Silicon)** | Imagen de Disco (`.dmg`) | 143 MB | [⬇️ Descargar Apple Silicon (.dmg)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_macOS_arm64.dmg) |
-| **🍎 macOS (Intel)** | Imagen de Disco (`.dmg`) | 156 MB | [⬇️ Descargar Intel (.dmg)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_macOS_Intel.dmg) |
-| **🪟 Windows 10 / 11** | Paquete Portable (`.zip`) | 161 MB | [⬇️ Descargar Windows (.zip)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Windows.zip) |
-| **🐧 Linux x64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux x64 (.tar.gz)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Linux_x64.tar.gz) |
-| **🐧 Linux ARM64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux ARM64 (.tar.gz)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Linux_arm64.tar.gz) |
+| **🤖 Android 8.0 o sup.** | Paquete APK Nativo (`.apk`) | 26 MB | [⬇️ Descargar APK Oficial (.apk)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3.apk) |
+| **🍎 macOS (Apple Silicon)** | Imagen de Disco (`.dmg`) | 143 MB | [⬇️ Descargar Apple Silicon (.dmg)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_macOS_arm64.dmg) |
+| **🍎 macOS (Intel)** | Imagen de Disco (`.dmg`) | 156 MB | [⬇️ Descargar Intel (.dmg)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_macOS_Intel.dmg) |
+| **🪟 Windows 10 / 11** | Paquete Portable (`.zip`) | 161 MB | [⬇️ Descargar Windows (.zip)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Windows.zip) |
+| **🐧 Linux x64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux x64 (.tar.gz)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Linux_x64.tar.gz) |
+| **🐧 Linux ARM64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux ARM64 (.tar.gz)](https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Linux_arm64.tar.gz) |
 | **🌐 Web App / PWA** | Web Progresiva Instalable | En vivo | [🚀 Abrir Web App Soberana](https://audiomorphic.vercel.app) |
 | **☁️ Espejo Drive** | Carpeta Oficial en Google Drive | Universal | [☁️ Carpeta de Instaladores Mirror](https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing) |
 

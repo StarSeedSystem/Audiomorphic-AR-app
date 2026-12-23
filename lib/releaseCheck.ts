@@ -6,7 +6,7 @@
  */
 import { CURRENT_APP_VERSION } from '../hooks/useAppUpdate';
 
-const REPO = 'StarSeedSystem/Audiomorphic-AR-app';
+const REPO = 'alexbordongarrigos/Audiomorphic-AR-app';
 const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 const CACHE_KEY = 'audiomorphic_latest_release_v1';
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;

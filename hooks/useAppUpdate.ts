@@ -75,7 +75,7 @@ export const CURRENT_APP_VERSION = '1.6.3';
 export const CURRENT_BUILD_DATE = '2026-12-23';
 export const CURRENT_NATIVE_CONTAINER = '1.6.3';
 
-const GITHUB_REPO_URL = 'https://github.com/StarSeedSystem/Audiomorphic-AR-app';
+const GITHUB_REPO_URL = 'https://github.com/alexbordongarrigos/Audiomorphic-AR-app';
 const GOOGLE_DRIVE_MIRROR = 'https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing';
 
 export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
@@ -477,7 +477,7 @@ export const useAppUpdate = () => {
   const applyOtaUpdate = async () => {
     if (isNativeShell()) {
       const release = latestRelease || (await fetchLatestRelease(false));
-      openExternalUrl(release ? pickDownloadUrl(release) : 'https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/latest');
+      openExternalUrl(release ? pickDownloadUrl(release) : 'https://github.com/alexbordongarrigos/Audiomorphic-AR-app/releases/latest');
       return;
     }
     setIsUpdating(true);
