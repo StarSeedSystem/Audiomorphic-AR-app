@@ -129,6 +129,7 @@ export const CHANGELOG_HISTORY: VersionChangelog[] = [
     title: 'Instalador para Mac Intel corregido y vínculo completo con StarSeed OS',
     notes: [
       'El botón de Mac Intel descarga ahora el instalador correcto (antes entregaba uno que solo funcionaba en Apple Silicon).',
+      'En Mac la ventana se abre al instante, sin esperar a los permisos de micrófono y cámara.',
       'Con tu cuenta, Audiomorphic aparece como un medio de tu neurona en StarSeed OS.',
       'Los enlaces de estación del OS (`?estacion=`) se abren directamente en la app.',
       'En estaciones de presets exactos, la espiral gira igual en todos los aparatos con el reloj común.',

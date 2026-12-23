@@ -532,6 +532,15 @@ app.whenReady().then(async () => {
   registerAppProtocol();
   registerIpcHandlers();
 
+  // La ventana se abre primero: esperar los permisos antes dejaba la app sin ventana hasta responderlos.
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+
   if (process.platform === 'darwin') {
     try {
       const micStatus = systemPreferences.getMediaAccessStatus('microphone');
@@ -548,14 +557,6 @@ app.whenReady().then(async () => {
       console.error('SystemPreferences error:', err);
     }
   }
-
-  createWindow();
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
-  });
 });
 
 app.on('will-quit', () => {
