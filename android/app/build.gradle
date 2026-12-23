@@ -7,8 +7,8 @@ android {
         applicationId "com.audiomorphic.ar"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 12
-        versionName "1.6.2"
+        versionCode 13
+        versionName "1.6.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -31,7 +31,8 @@ android {
     }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // La clave de firma solo está en la Mac: sin ella (GitHub Actions) el APK sale sin firmar.
+            if (file('release.keystore').exists()) signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

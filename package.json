@@ -1,7 +1,7 @@
 {
   "name": "audiomorphic-ar",
   "private": true,
-  "version": "1.6.2",
+  "version": "1.6.3",
   "type": "module",
   "main": "electron-main.cjs",
   "author": "Audiomorphic",
@@ -85,7 +85,8 @@
     "build:desktop": "npm run clean && npm run build && npx electron-builder --mac --win",
     "pack": "bash scripts/pack-all.sh",
     "preview": "vite preview",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./tests/resolver-ts.mjs --test tests/*.test.ts"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.0",

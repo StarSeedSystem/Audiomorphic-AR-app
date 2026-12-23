@@ -1,3 +1,5 @@
+import { detenerPresencia, iniciarPresencia } from './lib/presenciaStarSeed';
+import { CURRENT_APP_VERSION } from './hooks/useAppUpdate';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ControlPanel from './components/ControlPanel';
 import VisualizerCanvas from './components/VisualizerCanvas';
@@ -238,6 +240,14 @@ const App: React.FC = () => {
   const presetsStore = usePresets();
   const sync = useStarSeedSync(identity.user?.id || user?.id || null);
   const subscription = useSubscription(identity.isLoggedIn);
+
+  // La app aparece como medio de su neurona en StarSeed OS mientras haya sesión.
+  const idCuenta = identity.user?.id || user?.id || null;
+  useEffect(() => {
+    if (!idCuenta || EMBED.bg) return;
+    void iniciarPresencia(CURRENT_APP_VERSION);
+    return detenerPresencia;
+  }, [idCuenta]);
 
   const [infoHubOpen, setInfoHubOpen] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -1448,6 +1458,7 @@ const App: React.FC = () => {
           <VisualizerVR
             params={params}
             getAudioMetrics={getVisualMetrics}
+            tiempoComun={live.getTiempoComunMs}
             setParams={setParamsSynced}
             audioActive={isActive}
             toggleAudio={toggleAudio}

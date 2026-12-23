@@ -1,3 +1,4 @@
+import { crearTiempoComun } from '../lib/estacionVisual';
 import React, { useRef, useEffect } from 'react';
 import { VisualizerParams, DEFAULT_PARAMS, SacredGeometrySettings, SacredGeometryMode } from '../types';
 import { safeFixed } from '../utils/sanitizeParams';
@@ -31,6 +32,8 @@ import {
 interface VisualizerCanvasProps {
   params: VisualizerParams;
   liveParamsRef?: React.MutableRefObject<VisualizerParams>;
+  /** ms de reproducción de la estación en el reloj común, o null para avanzar cuadro a cuadro. */
+  tiempoComun?: () => number | null;
   spatialStateRef?: React.MutableRefObject<SpatialMotionState>;
   getAudioMetrics: (
     sensitivity: number,
@@ -286,6 +289,7 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
   liveParamsRef,
   spatialStateRef,
   getAudioMetrics,
+  tiempoComun,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   
@@ -297,6 +301,9 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
   spatialStateRefRef.current = spatialStateRef;
   const getMetricsRef = useRef(getAudioMetrics);
   const timeRef = useRef<number>(0);
+  const tiempoComunRef = useRef(tiempoComun);
+  tiempoComunRef.current = tiempoComun;
+  const relojAnimacionRef = useRef(crearTiempoComun());
   const currentHueRef = useRef<number>(params.baseHue);
   
   // Fading modes tracking for autoOffscreenFade
@@ -578,7 +585,13 @@ const VisualizerCanvas: React.FC<VisualizerCanvasProps> = ({
       // Update time unconditionally for animations
       // In Genesis mode, time moves slower for calmer, organic flow
       const timeSpeed = p.autoPilotMode === 'genesis' ? p.hueSpeed * 0.2 : p.hueSpeed;
-      timeRef.current += timeSpeed;
+      const posComun = tiempoComunRef.current ? tiempoComunRef.current() : null;
+      if (posComun !== null) {
+        timeRef.current = relojAnimacionRef.current.en(posComun, timeSpeed);
+      } else {
+        relojAnimacionRef.current.soltar();
+        timeRef.current += timeSpeed;
+      }
 
       // Color Calculation
       let displayBaseHue;

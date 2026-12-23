@@ -71,9 +71,9 @@ export interface HardwarePermissionsState {
   fullscreen: boolean;  // Fullscreen API available
 }
 
-export const CURRENT_APP_VERSION = '1.6.2';
-export const CURRENT_BUILD_DATE = '2026-12-20';
-export const CURRENT_NATIVE_CONTAINER = '1.6.2';
+export const CURRENT_APP_VERSION = '1.6.3';
+export const CURRENT_BUILD_DATE = '2026-12-23';
+export const CURRENT_NATIVE_CONTAINER = '1.6.3';
 
 const GITHUB_REPO_URL = 'https://github.com/StarSeedSystem/Audiomorphic-AR-app';
 const GOOGLE_DRIVE_MIRROR = 'https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing';
@@ -85,15 +85,15 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
     installerUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Windows.zip`,
     portableUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_Windows.zip`,
     size: '~161 MB',
-    arch: 'x64 & ARM64 Universal',
+    arch: 'x64',
   },
   macos: {
     name: 'macOS (Apple Silicon & Intel)',
     version: CURRENT_APP_VERSION,
     arm64DmgUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_macOS_arm64.dmg`,
-    intelDmgUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/audiomorphic-mac.zip`,
+    intelDmgUrl: `${GITHUB_REPO_URL}/releases/download/v${CURRENT_APP_VERSION}/Audiomorphic_v${CURRENT_APP_VERSION}_macOS_Intel.dmg`,
     size: '~143 MB',
-    arch: 'Apple Silicon (M1/M2/M3/M4) & Intel Universal',
+    arch: 'Apple Silicon (M1/M2/M3/M4) o Intel, cada uno con su instalador',
   },
   linux: {
     name: 'Linux (Universal)',
@@ -122,6 +122,18 @@ export const OFFICIAL_DOWNLOADS: PlatformDownloads = {
 };
 
 export const CHANGELOG_HISTORY: VersionChangelog[] = [
+  {
+    version: '1.6.3',
+    date: '2026-12-23',
+    type: 'native_required',
+    title: 'Instalador para Mac Intel corregido y vínculo completo con StarSeed OS',
+    notes: [
+      'El botón de Mac Intel descarga ahora el instalador correcto (antes entregaba uno que solo funcionaba en Apple Silicon).',
+      'Con tu cuenta, Audiomorphic aparece como un medio de tu neurona en StarSeed OS.',
+      'Los enlaces de estación del OS (`?estacion=`) se abren directamente en la app.',
+      'En estaciones de presets exactos, la espiral gira igual en todos los aparatos con el reloj común.',
+    ],
+  },
   {
     version: '1.6.2',
     date: '2026-12-20',

@@ -5,7 +5,7 @@
 # 🌌 Audiomorphic
 ### Motor Audiovisual Sinestésico · Recurrencia Compleja & Realidad Virtual / Aumentada
 
-[![Version](https://img.shields.io/badge/Versi%C3%B3n-v1.6.2--soberana-00f2fe?style=for-the-badge&logo=rocket)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases)
+[![Version](https://img.shields.io/badge/Versi%C3%B3n-v1.6.3--soberana-00f2fe?style=for-the-badge&logo=rocket)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases)
 [![Plataformas](https://img.shields.io/badge/Plataformas-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-a855f7?style=for-the-badge)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases)
 [![Licencia](https://img.shields.io/badge/Acceso-100%25%20Gratuito%20%26%20Libre-10b981?style=for-the-badge)](https://github.com/StarSeedSystem/Audiomorphic-AR-app)
 [![Ecosistema](https://img.shields.io/badge/StarSeed-OS%20Conectado-f59e0b?style=for-the-badge&logo=buffer)](https://starseed-os.vercel.app)
@@ -36,16 +36,16 @@
 ## 📥 Descargas Oficiales por Sistema Operativo
 
 > [!TIP]
-> **Última Versión Oficial:** `v1.6.2` (Compilación 2026.12) · 204 presets por géneros musicales, selector de idioma, NFT Pioneros v2 y estabilidad total en todos los dispositivos · 100% Autónoma y funcional fuera de línea con aceleración por GPU, Giroscopios Nativos 3D en 3 Modos, Portal Espacial y Campo Holográfico OmniFrecuencias.
+> **Última Versión Oficial:** `v1.6.3` (Compilación 2026.12) · 204 presets por géneros musicales, selector de idioma, NFT Pioneros v2 y estabilidad total en todos los dispositivos · 100% Autónoma y funcional fuera de línea con aceleración por GPU, Giroscopios Nativos 3D en 3 Modos, Portal Espacial y Campo Holográfico OmniFrecuencias.
 
 | Sistema | Archivo / Formato | Tamaño | Enlace de Descarga Directa |
 |---|---|---|---|
-| **🤖 Android 8.0 o sup.** | Paquete APK Nativo (`.apk`) | 26 MB | [⬇️ Descargar APK Oficial (.apk)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.2/Audiomorphic_v1.6.2.apk) |
-| **🍎 macOS (Apple Silicon)** | Imagen de Disco (`.dmg`) | 143 MB | [⬇️ Descargar Apple Silicon (.dmg)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.2/Audiomorphic_v1.6.2_macOS_arm64.dmg) |
-| **🍎 macOS Universal** | Archivo `.zip` Portable | 136 MB | [⬇️ Descargar Mac Universal (.zip)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.2/audiomorphic-mac.zip) |
-| **🪟 Windows 10 / 11** | Paquete Portable (`.zip`) | 161 MB | [⬇️ Descargar Windows (.zip)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.2/Audiomorphic_v1.6.2_Windows.zip) |
-| **🐧 Linux x64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux x64 (.tar.gz)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.2/Audiomorphic_v1.6.2_Linux_x64.tar.gz) |
-| **🐧 Linux ARM64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux ARM64 (.tar.gz)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.2/Audiomorphic_v1.6.2_Linux_arm64.tar.gz) |
+| **🤖 Android 8.0 o sup.** | Paquete APK Nativo (`.apk`) | 26 MB | [⬇️ Descargar APK Oficial (.apk)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3.apk) |
+| **🍎 macOS (Apple Silicon)** | Imagen de Disco (`.dmg`) | 143 MB | [⬇️ Descargar Apple Silicon (.dmg)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_macOS_arm64.dmg) |
+| **🍎 macOS (Intel)** | Imagen de Disco (`.dmg`) | 156 MB | [⬇️ Descargar Intel (.dmg)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_macOS_Intel.dmg) |
+| **🪟 Windows 10 / 11** | Paquete Portable (`.zip`) | 161 MB | [⬇️ Descargar Windows (.zip)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Windows.zip) |
+| **🐧 Linux x64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux x64 (.tar.gz)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Linux_x64.tar.gz) |
+| **🐧 Linux ARM64** | Paquete Portable (`.tar.gz`) | 137 MB | [⬇️ Descargar Linux ARM64 (.tar.gz)](https://github.com/StarSeedSystem/Audiomorphic-AR-app/releases/download/v1.6.3/Audiomorphic_v1.6.3_Linux_arm64.tar.gz) |
 | **🌐 Web App / PWA** | Web Progresiva Instalable | En vivo | [🚀 Abrir Web App Soberana](https://audiomorphic.vercel.app) |
 | **☁️ Espejo Drive** | Carpeta Oficial en Google Drive | Universal | [☁️ Carpeta de Instaladores Mirror](https://drive.google.com/drive/folders/1bZ8yvbWr7r3eJUdKIQCSSuu-p398mAkn?usp=sharing) |
 
@@ -58,7 +58,7 @@
 Audiomorphic requiere acceso a interfaces de hardware específicas para generar la sinestesia en tiempo real:
 
 ### 🐧 Linux (Ubuntu, Debian, Fedora, Arch, SteamOS)
-1. **Ejecución Portable:** Descomprime con `tar -xzf Audiomorphic_v1.6.2_Linux_x64.tar.gz` y ejecuta `./audiomorphic.sh` o `./audiomorphic`.
+1. **Ejecución Portable:** Descomprime con `tar -xzf Audiomorphic_v1.6.3_Linux_x64.tar.gz` y ejecuta `./audiomorphic-ar` dentro de la carpeta.
 2. **Pantalla Completa Inmersiva:** La aplicación se abre por defecto en modo pantalla completa cubriendo la barra superior del entorno (GNOME, KDE Plasma, XFCE). Puedes alternar con `F11` o la tecla `Escape`.
 3. **Audio (ALSA, PulseAudio y PipeWire):** Soporta enrutamiento dinámico de salidas de audio a través de `select-audio-output` y captura de audio de escritorio mediante `WebRTCPipeWireCapturer` en sesiones Wayland y X11.
 4. **Cámara y AR:** Compatible con dispositivos V4L2 (`/dev/video*`) para tracking de realidad aumentada.
@@ -117,3 +117,5 @@ El motor sigue el *Tratado de Unificación Armónica*: con α = V/2 (estructura)
 <div align="center">
 <sub>Creado por Alex Bordón Garrigós y la comunidad StarSeed.</sub>
 </div>
+
+<!-- Publicar una versión: sube la etiqueta vX.Y.Z; GitHub Actions compila, prueba y deja un borrador. Firma el APK en la Mac antes de publicar. -->

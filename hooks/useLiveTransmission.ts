@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { VisualizerParams } from '../types';
 import { sanitizeVisualizerParams } from '../utils/sanitizeParams';
 import { supabase } from '../lib/supabaseClient';
+import { enlaceDesdeDireccion, posicionComun } from '../lib/estacionVisual';
 import { UseStarSeedSyncResult } from './useStarSeedSync';
 import { StarSeedIdentity } from './useStarSeedIdentity';
 import {
@@ -377,6 +378,15 @@ export function useLiveTransmission({
     void fetchAccountMeshLinks(identity.user.id).then(setMeshLinks);
     void fetchUserEntities(identity.user.id).then(setUserEntities);
   }, [identity.user?.id]);
+
+  // Con una estación de presets exactos, la espiral sigue el reloj común y gira igual en todos los aparatos.
+  const getTiempoComunMs = useCallback((): number | null => {
+    const viva = estacionVivaRef.current;
+    if (!viva || sessionRef.current?.format !== 'presets_exact') return null;
+    const f = viva.foto();
+    if (!f || (f.fase !== 'sonando' && f.fase !== 'pausada')) return null;
+    return posicionComun(f, viva.ahoraComun());
+  }, []);
 
   // Helper: get current common clock timestamp (ms)
   const getCommonNowMs = useCallback((): number => {
@@ -1587,6 +1597,11 @@ export function useLiveTransmission({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
+    const enlaceEstacion = enlaceDesdeDireccion(window.location.href);
+    if (enlaceEstacion && !sessionRef.current) {
+      void joinTransmission({ url: enlaceEstacion });
+      return;
+    }
     const liveParam = sp.get('live');
     if (liveParam && !sessionRef.current) {
       void joinTransmission({ id: liveParam, url: window.location.href });
@@ -1789,6 +1804,7 @@ export function useLiveTransmission({
 
   return {
     localNeuron,
+    getTiempoComunMs,
     session,
     stationFoto,
     participants,
